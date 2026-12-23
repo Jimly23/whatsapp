@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "675113058461",
+    "project_id": "whatsapp-40fad",
+    "storage_bucket": "whatsapp-40fad.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:675113058461:android:63941f865a45b8e2cf1474",
+        "android_client_info": {
+          "package_name": "com.example.whatsapp_clone"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBm5RslBb4QU0w4WU6UiF0dJ5mOEn4xfUg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
