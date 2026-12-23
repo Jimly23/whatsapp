@@ -40,4 +40,23 @@ class DateFormatter {
       return 'terakhir dilihat ${DateFormat('dd/MM/yy').format(dateTime)}';
     }
   }
+
+  static String formatStatusTime(DateTime dateTime) {
+    final now = DateTime.now();
+    final diff = now.difference(dateTime);
+    if (diff.inMinutes < 1) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} menit yang lalu';
+    }
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(dateTime.year, dateTime.month, dateTime.day);
+    final dayDiff = today.difference(target).inDays;
+    final timeStr = DateFormat('HH:mm').format(dateTime);
+    if (dayDiff == 0) {
+      return 'Hari ini pukul $timeStr';
+    }
+    return 'Kemarin pukul $timeStr';
+  }
 }

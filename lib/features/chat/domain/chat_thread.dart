@@ -7,6 +7,7 @@ class ChatThread {
   final String lastMessageSenderId;
   final DateTime? lastMessageTime;
   final Map<String, int> unreadCounts;
+  final Map<String, DateTime> typingUsers;
 
   const ChatThread({
     required this.id,
@@ -15,6 +16,7 @@ class ChatThread {
     this.lastMessageSenderId = '',
     this.lastMessageTime,
     this.unreadCounts = const {},
+    this.typingUsers = const {},
   });
 
   String otherParticipantId(String currentUserId) {
@@ -26,6 +28,15 @@ class ChatThread {
 
   int unreadCountFor(String userId) {
     return unreadCounts[userId] ?? 0;
+  }
+
+  bool isUserTyping(
+    String userId, {
+    Duration timeout = const Duration(seconds: 8),
+  }) {
+    final ts = typingUsers[userId];
+    if (ts == null) return false;
+    return DateTime.now().difference(ts) <= timeout;
   }
 
   factory ChatThread.fromMap(Map<String, dynamic> map, String id) {
@@ -42,6 +53,18 @@ class ChatThread {
       (key, value) => MapEntry(key, (value as num?)?.toInt() ?? 0),
     );
 
+    final rawTyping = map['typing'] as Map<String, dynamic>? ?? {};
+    final typingMap = <String, DateTime>{};
+    rawTyping.forEach((key, value) {
+      if (value is Timestamp) {
+        typingMap[key] = value.toDate();
+      } else if (value is DateTime) {
+        typingMap[key] = value;
+      } else if (value == true) {
+        typingMap[key] = DateTime.now();
+      }
+    });
+
     return ChatThread(
       id: id,
       participants: List<String>.from(map['participants'] ?? const []),
@@ -49,6 +72,7 @@ class ChatThread {
       lastMessageSenderId: (map['lastMessageSenderId'] as String?) ?? '',
       lastMessageTime: parsedTime,
       unreadCounts: unreadMap,
+      typingUsers: typingMap,
     );
   }
 
@@ -61,6 +85,27 @@ class ChatThread {
           ? Timestamp.fromDate(lastMessageTime!)
           : FieldValue.serverTimestamp(),
       'unreadCounts': unreadCounts,
+      'typing': typingUsers.map(
+        (key, value) => MapEntry(key, Timestamp.fromDate(value)),
+      ),
     };
+  }
+
+  ChatThread copyWith({
+    String? lastMessage,
+    String? lastMessageSenderId,
+    DateTime? lastMessageTime,
+    Map<String, int>? unreadCounts,
+    Map<String, DateTime>? typingUsers,
+  }) {
+    return ChatThread(
+      id: id,
+      participants: participants,
+      lastMessage: lastMessage ?? this.lastMessage,
+      lastMessageSenderId: lastMessageSenderId ?? this.lastMessageSenderId,
+      lastMessageTime: lastMessageTime ?? this.lastMessageTime,
+      unreadCounts: unreadCounts ?? this.unreadCounts,
+      typingUsers: typingUsers ?? this.typingUsers,
+    );
   }
 }

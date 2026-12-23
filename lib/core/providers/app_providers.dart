@@ -4,6 +4,8 @@ import '../../features/auth/domain/app_user.dart';
 import '../../features/chat/data/chat_repository.dart';
 import '../../features/chat/domain/chat_message.dart';
 import '../../features/chat/domain/chat_thread.dart';
+import '../../features/status/data/status_repository.dart';
+import '../../features/status/domain/status_item.dart';
 
 /// Overridden in main.dart based on whether Firebase.initializeApp succeeded.
 final isFirebaseConfiguredProvider = Provider<bool>((ref) => false);
@@ -21,7 +23,17 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
   if (isFirebaseReady) {
     return FirestoreChatRepository();
   }
-  return MockChatRepository();
+  final repo = MockChatRepository();
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+final statusRepositoryProvider = Provider<StatusRepository>((ref) {
+  final isFirebaseReady = ref.watch(isFirebaseConfiguredProvider);
+  if (isFirebaseReady) {
+    return FirestoreStatusRepository();
+  }
+  return MockStatusRepository();
 });
 
 final authStateProvider = StreamProvider<AppUser?>((ref) {
@@ -32,6 +44,11 @@ final chatListProvider = StreamProvider<List<ChatThread>>((ref) {
   final user = ref.watch(authStateProvider).value;
   if (user == null) return const Stream.empty();
   return ref.watch(chatRepositoryProvider).watchUserChats(user.uid);
+});
+
+final chatThreadProvider =
+    StreamProvider.family<ChatThread?, String>((ref, chatId) {
+  return ref.watch(chatRepositoryProvider).watchChat(chatId);
 });
 
 final contactsProvider = StreamProvider<List<AppUser>>((ref) {
@@ -48,4 +65,10 @@ final messagesProvider =
 final userProfileProvider =
     StreamProvider.family<AppUser?, String>((ref, userId) {
   return ref.watch(chatRepositoryProvider).watchUser(userId);
+});
+
+final statusListProvider = StreamProvider<List<StatusItem>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return const Stream.empty();
+  return ref.watch(statusRepositoryProvider).watchActiveStatuses();
 });
