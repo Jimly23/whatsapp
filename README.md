@@ -1,17 +1,20 @@
-# whatsapp_clone
+# WhatsApp Clone (Monorepo)
 
-A new Flutter project.
+Monorepo dengan 2 proyek:
 
-## Getting Started
+- **`frontend/`** — Aplikasi Flutter (Android, Web, Desktop)
+- **`backend/`** — Server Rust (`axum` + `sqlx` SQLite + WebSocket + JWT/Argon2)
 
-This project is a starting point for a Flutter application.
+## Struktur Direktori
 
-A few resources to get you started if this is your first Flutter project:
+```text
+whatsapp/
+├── .github/workflows/
+│   ├── build-apk.yml     # CI build & release APK dari frontend/
+│   └── backend-ci.yml    # CI cargo fmt, clippy, test dari backend/
+├── docker-compose.yml    # Menjalankan backend Rust via Docker
+├── frontend/             # Aplikasi Flutter
+└── backend/              # API & WebSocket server Rust (SQLite)
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+*(Dokumentasi instalasi dan menjalankan aplikasi lengkap akan diperbarui setelah implementasi backend & integrasi frontend selesai.)*

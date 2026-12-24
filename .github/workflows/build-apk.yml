@@ -4,10 +4,17 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: frontend
 
 jobs:
   build-apk:
@@ -42,15 +49,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: frontend/build/app/outputs/flutter-apk/app-release.apk
 
       - name: Publish GitHub Release
+        working-directory: .
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
           gh release create "$TAG" \
-            build/app/outputs/flutter-apk/app-release.apk \
+            frontend/build/app/outputs/flutter-apk/app-release.apk \
             --target "${{ github.sha }}" \
             --title "WhatsApp Clone $TAG" \
             --notes "Automated release APK build from commit ${{ github.sha }}."

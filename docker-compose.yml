@@ -1,0 +1,21 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8080:8080"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATABASE_URL: sqlite:///app/data/whatsapp.db?mode=rwc
+      JWT_SECRET: ${JWT_SECRET:-change-this-super-secret-jwt-key-in-production}
+      UPLOAD_DIR: /app/uploads
+      RUST_LOG: whatsapp_backend=debug,tower_http=info
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+    restart: unless-stopped
+
+volumes:
+  backend_data:
+  backend_uploads:

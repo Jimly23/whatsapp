@@ -12,24 +12,25 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# Environment & Secrets
+.env
+*.env.local
+
+# IntelliJ / IDE related
 *.iml
 *.ipr
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
-
-# Flutter/Dart/Pub related
+# Flutter/Dart/Pub related (frontend/)
 **/doc/api/
 **/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
+/frontend/build/
+/frontend/coverage/
 /build/
 /coverage/
 
@@ -39,10 +40,22 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+# Android Studio build artifacts
+/frontend/android/app/debug
+/frontend/android/app/profile
+/frontend/android/app/release
+/frontend/android/local.properties
 
 # Widget Preview related
-.widget_preview/
+**/.widget_preview/
+
+# Rust / Backend
+/backend/target/
+/backend/uploads/*
+!/backend/uploads/.gitkeep
+/backend/*.db
+/backend/*.db-wal
+/backend/*.db-shm
+/backend/data/
+*.sqlite
+*.sqlite3
