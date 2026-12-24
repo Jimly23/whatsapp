@@ -13,17 +13,33 @@ use crate::middleware::{AuthUser, create_token};
 use crate::models::{AuthResponse, LoginRequest, RegisterRequest, UserDto, UserRow};
 use crate::state::AppState;
 
+fn normalize_phone(input: &str) -> String {
+    let trimmed = input.trim();
+    let mut out = String::with_capacity(trimmed.len());
+    for (idx, ch) in trimmed.chars().enumerate() {
+        if ch.is_ascii_digit() || (ch == '+' && idx == 0) {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn is_valid_phone(phone: &str) -> bool {
+    let digits = phone.chars().filter(|c| c.is_ascii_digit()).count();
+    (8..=15).contains(&digits)
+}
+
 pub async fn register(
     State(state): State<AppState>,
     Json(payload): Json<RegisterRequest>,
 ) -> AppResult<(StatusCode, Json<AuthResponse>)> {
-    let email = payload.email.trim().to_lowercase();
+    let phone_number = normalize_phone(&payload.phone_number);
     let display_name = payload.display_name.trim().to_string();
     let password = payload.password;
 
-    if email.is_empty() || !email.contains('@') {
+    if !is_valid_phone(&phone_number) {
         return Err(AppError::BadRequest(
-            "Masukkan email yang valid.".to_string(),
+            "Masukkan nomor HP yang valid (8-15 digit).".to_string(),
         ));
     }
     if password.len() < 6 {
@@ -35,12 +51,12 @@ pub async fn register(
         return Err(AppError::BadRequest("Nama wajib diisi.".to_string()));
     }
 
-    let existing: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE email = ?")
-        .bind(&email)
+    let existing: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE phone_number = ?")
+        .bind(&phone_number)
         .fetch_optional(&state.pool)
         .await?;
     if existing.is_some() {
-        return Err(AppError::Conflict("Email sudah terdaftar.".to_string()));
+        return Err(AppError::Conflict("Nomor HP sudah terdaftar.".to_string()));
     }
 
     let password_hash = tokio::task::spawn_blocking(move || {
@@ -55,16 +71,16 @@ pub async fn register(
 
     let user_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
-    let about = "Hey there! I am using WhatsApp Clone.".to_string();
+    let about = "Hey there! I am using YouChat.".to_string();
 
     sqlx::query(
         r#"
-        INSERT INTO users (id, email, password_hash, display_name, about, avatar_url, is_online, last_seen, created_at, updated_at)
+        INSERT INTO users (id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)
         "#,
     )
     .bind(&user_id)
-    .bind(&email)
+    .bind(&phone_number)
     .bind(&password_hash)
     .bind(&display_name)
     .bind(&about)
@@ -76,14 +92,14 @@ pub async fn register(
 
     let token = create_token(
         &user_id,
-        &email,
+        &phone_number,
         &state.config.jwt_secret,
         state.config.jwt_expires_in_hours,
     )?;
 
     let user = UserDto {
         uid: user_id,
-        email,
+        phone_number,
         display_name,
         about,
         avatar_url: None,
@@ -98,22 +114,22 @@ pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> AppResult<Json<AuthResponse>> {
-    let email = payload.email.trim().to_lowercase();
+    let phone_number = normalize_phone(&payload.phone_number);
     let password = payload.password;
 
-    if email.is_empty() || password.is_empty() {
+    if phone_number.is_empty() || password.is_empty() {
         return Err(AppError::BadRequest(
-            "Email dan password wajib diisi.".to_string(),
+            "Nomor HP dan password wajib diisi.".to_string(),
         ));
     }
 
     let row: UserRow = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE email = ?",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE phone_number = ?",
     )
-    .bind(&email)
+    .bind(&phone_number)
     .fetch_optional(&state.pool)
     .await?
-    .ok_or_else(|| AppError::Unauthorized("Email atau password salah.".to_string()))?;
+    .ok_or_else(|| AppError::Unauthorized("Nomor HP atau password salah.".to_string()))?;
 
     let hash_clone = row.password_hash.clone();
     let valid = tokio::task::spawn_blocking(move || {
@@ -130,7 +146,7 @@ pub async fn login(
 
     if !valid {
         return Err(AppError::Unauthorized(
-            "Email atau password salah.".to_string(),
+            "Nomor HP atau password salah.".to_string(),
         ));
     }
 
@@ -151,7 +167,7 @@ pub async fn login(
 
     let token = create_token(
         &row.id,
-        &row.email,
+        &row.phone_number,
         &state.config.jwt_secret,
         state.config.jwt_expires_in_hours,
     )?;
@@ -184,7 +200,7 @@ pub async fn logout(State(state): State<AppState>, auth: AuthUser) -> AppResult<
 
 pub async fn me(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<UserDto>> {
     let row: UserRow = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
     )
     .bind(&auth.user_id)
     .fetch_optional(&state.pool)

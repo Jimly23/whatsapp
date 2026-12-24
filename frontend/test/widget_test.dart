@@ -22,11 +22,11 @@ Future<void> _loginDemo(WidgetTester tester) async {
   );
   await tester.pumpAndSettle();
 
-  expect(find.text('Masuk ke WhatsApp Clone'), findsOneWidget);
+  expect(find.text('Masuk ke YouChat'), findsOneWidget);
 
   await tester.enterText(
-    find.widgetWithText(TextFormField, 'Email'),
-    'tester@example.com',
+    find.widgetWithText(TextFormField, 'Nomor HP'),
+    '081234567890',
   );
   await tester.enterText(
     find.widgetWithText(TextFormField, 'Password'),
@@ -39,13 +39,20 @@ Future<void> _loginDemo(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('Login in Demo Mode and open chat list', (tester) async {
+  testWidgets('Login in Demo Mode, verify YouChat & 3-tab bottom navbar',
+      (tester) async {
     await _loginDemo(tester);
 
-    expect(find.text('WhatsApp'), findsOneWidget);
+    expect(find.text('YouChat'), findsOneWidget);
     expect(find.text('Budi Santoso'), findsOneWidget);
     expect(find.text('Chat'), findsOneWidget);
     expect(find.text('Pembaruan'), findsOneWidget);
+    expect(find.text('Panggilan'), findsOneWidget);
+
+    // Switch to Panggilan tab
+    await tester.tap(find.text('Panggilan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Buat tautan panggilan'), findsOneWidget);
   });
 
   testWidgets('Typing indicator, reply, forward, and delete in chat room',
@@ -159,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Status'), findsOneWidget);
-    expect(find.text('Pembaruan terkini'), findsOneWidget);
+    expect(find.text('Cerita Anda'), findsOneWidget);
 
     // Create a text status
     await tester.tap(find.byIcon(Icons.edit));
@@ -173,7 +180,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
 
-    // Verify own status appears in Status Saya subtitle
+    // Verify own status appears in Instagram-style feed card
     expect(find.textContaining('1 status'), findsOneWidget);
 
     // Open own status viewer

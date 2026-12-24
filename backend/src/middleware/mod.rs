@@ -11,7 +11,7 @@ use crate::state::AppState;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: String,
-    pub email: String,
+    pub phone_number: String,
     pub exp: usize,
     pub iat: usize,
 }
@@ -19,12 +19,12 @@ pub struct Claims {
 #[derive(Debug, Clone)]
 pub struct AuthUser {
     pub user_id: String,
-    pub email: String,
+    pub phone_number: String,
 }
 
 pub fn create_token(
     user_id: &str,
-    email: &str,
+    phone_number: &str,
     secret: &str,
     expires_in_hours: i64,
 ) -> AppResult<String> {
@@ -32,7 +32,7 @@ pub fn create_token(
     let exp = (now + Duration::hours(expires_in_hours)).timestamp() as usize;
     let claims = Claims {
         sub: user_id.to_string(),
-        email: email.to_string(),
+        phone_number: phone_number.to_string(),
         iat: now.timestamp() as usize,
         exp,
     };
@@ -54,7 +54,7 @@ pub fn verify_token(token: &str, secret: &str) -> AppResult<AuthUser> {
 
     Ok(AuthUser {
         user_id: token_data.claims.sub,
-        email: token_data.claims.email,
+        phone_number: token_data.claims.phone_number,
     })
 }
 

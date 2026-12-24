@@ -20,7 +20,7 @@ pub async fn list_users(
     auth: AuthUser,
 ) -> AppResult<Json<Vec<UserDto>>> {
     let rows: Vec<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id != ? ORDER BY display_name ASC",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id != ? ORDER BY display_name ASC",
     )
     .bind(&auth.user_id)
     .fetch_all(&state.pool)
@@ -35,7 +35,7 @@ pub async fn get_user(
     Path(user_id): Path<String>,
 ) -> AppResult<Json<UserDto>> {
     let row: UserRow = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
     )
     .bind(&user_id)
     .fetch_optional(&state.pool)
@@ -51,7 +51,7 @@ pub async fn update_me(
     Json(payload): Json<UpdateProfileRequest>,
 ) -> AppResult<Json<UserDto>> {
     let current: UserRow = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
     )
     .bind(&auth.user_id)
     .fetch_optional(&state.pool)
@@ -67,7 +67,17 @@ pub async fn update_me(
         .about
         .map(|s| s.trim().to_string())
         .unwrap_or(current.about);
-    let avatar_url = payload.avatar_url.or(current.avatar_url);
+    let avatar_url = match payload.avatar_url {
+        Some(url) => {
+            let trimmed = url.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => current.avatar_url,
+    };
     let now = Utc::now().to_rfc3339();
 
     sqlx::query(
@@ -82,7 +92,7 @@ pub async fn update_me(
     .await?;
 
     let updated: UserRow = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
+        "SELECT id, phone_number, password_hash, display_name, about, avatar_url, is_online, last_seen FROM users WHERE id = ?",
     )
     .bind(&auth.user_id)
     .fetch_one(&state.pool)

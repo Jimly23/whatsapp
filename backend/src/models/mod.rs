@@ -12,7 +12,7 @@ pub fn private_chat_id(uid_a: &str, uid_b: &str) -> String {
 #[derive(Debug, Clone, FromRow)]
 pub struct UserRow {
     pub id: String,
-    pub email: String,
+    pub phone_number: String,
     pub password_hash: String,
     pub display_name: String,
     pub about: String,
@@ -25,7 +25,7 @@ pub struct UserRow {
 #[serde(rename_all = "camelCase")]
 pub struct UserDto {
     pub uid: String,
-    pub email: String,
+    pub phone_number: String,
     pub display_name: String,
     pub about: String,
     pub avatar_url: Option<String>,
@@ -37,7 +37,7 @@ impl From<UserRow> for UserDto {
     fn from(row: UserRow) -> Self {
         Self {
             uid: row.id,
-            email: row.email,
+            phone_number: row.phone_number,
             display_name: row.display_name,
             about: row.about,
             avatar_url: row.avatar_url,
@@ -57,14 +57,15 @@ pub struct AuthResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegisterRequest {
-    pub email: String,
+    pub phone_number: String,
     pub password: String,
     pub display_name: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoginRequest {
-    pub email: String,
+    pub phone_number: String,
     pub password: String,
 }
 

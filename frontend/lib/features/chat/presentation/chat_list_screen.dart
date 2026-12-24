@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../auth/presentation/profile_screen.dart';
+import '../../calls/presentation/calls_tab.dart';
 import '../../status/presentation/add_status_sheet.dart';
 import '../../status/presentation/create_text_status_screen.dart';
 import '../../status/presentation/status_tab.dart';
@@ -26,7 +27,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
   final _picker = ImagePicker();
   final _searchController = TextEditingController();
   int _selectedTab = 0;
-  bool _isStatusSearching = false;
+  bool _isTabSearching = false;
   String _searchQuery = '';
   _ChatFilter _chatFilter = _ChatFilter.all;
 
@@ -41,6 +42,17 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
       context,
       onPickImage: (source) => pickAndOpenImageStatus(context, _picker, source),
     );
+  }
+
+  String _tabTitle() {
+    switch (_selectedTab) {
+      case 0:
+        return 'YouChat';
+      case 1:
+        return 'Status';
+      default:
+        return 'Panggilan';
+    }
   }
 
   @override
@@ -61,12 +73,14 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: _selectedTab == 1 && _isStatusSearching
+        title: _selectedTab != 0 && _isTabSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Cari status...',
+                decoration: InputDecoration(
+                  hintText: _selectedTab == 1
+                      ? 'Cari status...'
+                      : 'Cari panggilan...',
                   filled: false,
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
@@ -75,7 +89,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                     setState(() => _searchQuery = val.trim().toLowerCase()),
               )
             : Text(
-                _selectedTab == 0 ? 'WhatsApp' : 'Pembaruan',
+                _tabTitle(),
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: _selectedTab == 0 ? 23 : 22,
@@ -94,12 +108,12 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
             )
           else
             IconButton(
-              tooltip: 'Cari status',
-              icon: Icon(_isStatusSearching ? Icons.close : Icons.search),
+              tooltip: _selectedTab == 1 ? 'Cari status' : 'Cari panggilan',
+              icon: Icon(_isTabSearching ? Icons.close : Icons.search),
               onPressed: () {
                 setState(() {
-                  _isStatusSearching = !_isStatusSearching;
-                  if (!_isStatusSearching) {
+                  _isTabSearching = !_isTabSearching;
+                  if (!_isTabSearching) {
                     _searchQuery = '';
                     _searchController.clear();
                   }
@@ -272,10 +286,12 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                 );
               },
             )
-          : StatusTab(
-              searchQuery: _searchQuery,
-              onPickImageStatus: _openAddStatus,
-            ),
+          : _selectedTab == 1
+              ? StatusTab(
+                  searchQuery: _searchQuery,
+                  onPickImageStatus: _openAddStatus,
+                )
+              : CallsTab(searchQuery: _searchQuery),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           border: Border(
@@ -291,7 +307,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
           onDestinationSelected: (index) {
             setState(() {
               _selectedTab = index;
-              _isStatusSearching = false;
+              _isTabSearching = false;
               _searchQuery = '';
               _searchController.clear();
             });
@@ -325,6 +341,11 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
               ),
               label: 'Pembaruan',
             ),
+            const NavigationDestination(
+              icon: Icon(Icons.call_outlined),
+              selectedIcon: Icon(Icons.call),
+              label: 'Panggilan',
+            ),
           ],
         ),
       ),
@@ -337,36 +358,43 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
               },
               child: const Icon(Icons.add_comment_outlined),
             )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'text_status_fab',
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  backgroundColor:
-                      isDark ? const Color(0xFF202C33) : const Color(0xFFF0F2F5),
-                  foregroundColor:
-                      isDark ? Colors.white : AppColors.textPrimaryLight,
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const CreateTextStatusScreen(),
+          : _selectedTab == 1
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FloatingActionButton.small(
+                      heroTag: 'text_status_fab',
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                    );
-                  },
-                  child: const Icon(Icons.edit),
+                      backgroundColor: isDark
+                          ? const Color(0xFF202C33)
+                          : const Color(0xFFF0F2F5),
+                      foregroundColor:
+                          isDark ? Colors.white : AppColors.textPrimaryLight,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const CreateTextStatusScreen(),
+                          ),
+                        );
+                      },
+                      child: const Icon(Icons.edit),
+                    ),
+                    const SizedBox(height: 14),
+                    FloatingActionButton(
+                      heroTag: 'image_status_fab',
+                      onPressed: _openAddStatus,
+                      child: const Icon(Icons.add_a_photo_outlined),
+                    ),
+                  ],
+                )
+              : FloatingActionButton(
+                  heroTag: 'new_call_fab',
+                  onPressed: () => showNewCallPicker(context, ref),
+                  child: const Icon(Icons.add_call),
                 ),
-                const SizedBox(height: 14),
-                FloatingActionButton(
-                  heroTag: 'image_status_fab',
-                  onPressed: _openAddStatus,
-                  child: const Icon(Icons.add_a_photo_outlined),
-                ),
-              ],
-            ),
     );
   }
 }

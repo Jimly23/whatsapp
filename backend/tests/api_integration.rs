@@ -76,7 +76,7 @@ async fn full_rest_api_flow() {
         "/api/auth/register",
         None,
         Some(json!({
-            "email": "alice@example.com",
+            "phoneNumber": "+6281234567890",
             "password": "password123",
             "displayName": "Alice"
         })),
@@ -85,15 +85,16 @@ async fn full_rest_api_flow() {
     assert_eq!(status, StatusCode::CREATED);
     let alice_token = alice_auth["token"].as_str().unwrap().to_string();
     let alice_uid = alice_auth["user"]["uid"].as_str().unwrap().to_string();
+    assert_eq!(alice_auth["user"]["phoneNumber"], "+6281234567890");
 
-    // Duplicate email -> 409
+    // Duplicate phoneNumber -> 409
     let (status, _) = send_json(
         &app,
         Method::POST,
         "/api/auth/register",
         None,
         Some(json!({
-            "email": "alice@example.com",
+            "phoneNumber": "+62 812-3456-7890",
             "password": "password123",
             "displayName": "Alice 2"
         })),
@@ -108,7 +109,7 @@ async fn full_rest_api_flow() {
         "/api/auth/login",
         None,
         Some(json!({
-            "email": "alice@example.com",
+            "phoneNumber": "+6281234567890",
             "password": "wrongpassword"
         })),
     )
@@ -121,7 +122,7 @@ async fn full_rest_api_flow() {
         "/api/auth/register",
         None,
         Some(json!({
-            "email": "bob@example.com",
+            "phoneNumber": "081298765432",
             "password": "password123",
             "displayName": "Bob"
         })),
@@ -131,17 +132,25 @@ async fn full_rest_api_flow() {
     let bob_token = bob_auth["token"].as_str().unwrap().to_string();
     let bob_uid = bob_auth["user"]["uid"].as_str().unwrap().to_string();
 
-    // Update Alice profile
+    // Update Alice profile including avatarUrl
     let (status, updated) = send_json(
         &app,
         Method::PATCH,
         "/api/users/me",
         Some(&alice_token),
-        Some(json!({ "displayName": "Alice Wonderland", "about": "Online!" })),
+        Some(json!({
+            "displayName": "Alice Wonderland",
+            "about": "Online!",
+            "avatarUrl": "http://localhost:8080/uploads/alice.png"
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(updated["displayName"], "Alice Wonderland");
+    assert_eq!(
+        updated["avatarUrl"],
+        "http://localhost:8080/uploads/alice.png"
+    );
 
     // List users excludes self
     let (status, users) =
@@ -402,14 +411,14 @@ async fn websocket_realtime_chat_and_typing() {
         addr,
         "/api/auth/register",
         None,
-        &json!({ "email": "ws_a@example.com", "password": "password123", "displayName": "WS Alice" }),
+        &json!({ "phoneNumber": "+628111111111", "password": "password123", "displayName": "WS Alice" }),
     )
     .await;
     let bob = post_raw(
         addr,
         "/api/auth/register",
         None,
-        &json!({ "email": "ws_b@example.com", "password": "password123", "displayName": "WS Bob" }),
+        &json!({ "phoneNumber": "+628222222222", "password": "password123", "displayName": "WS Bob" }),
     )
     .await;
 

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_formatter.dart';
-import '../../../core/widgets/user_avatar.dart';
 import '../domain/status_item.dart';
 import 'status_viewer_screen.dart';
 import 'widgets/status_ring_avatar.dart';
@@ -64,48 +63,43 @@ class StatusTab extends ConsumerWidget {
             allOtherGroups.where((g) => g.hasUnviewed(currentUid)).toList();
         final viewedGroups =
             allOtherGroups.where((g) => !g.hasUnviewed(currentUid)).toList();
+        final orderedTrayGroups = [...unviewedGroups, ...viewedGroups];
 
         final myGroup = myStatuses.isEmpty
             ? null
             : UserStatusGroup(
                 userId: currentUid,
-                userName: currentUser?.displayName ?? 'Status Saya',
+                userName: currentUser?.displayName ?? 'Cerita Anda',
                 userAvatarUrl: currentUser?.avatarUrl,
                 items: myStatuses,
               );
 
+        final feedGroups = <UserStatusGroup>[
+          ?myGroup,
+          ...orderedTrayGroups,
+        ];
+
         return ListView(
           padding: const EdgeInsets.only(bottom: 120),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-              child: Text(
-                'Status',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                ),
-              ),
-            ),
+            // Instagram-style Horizontal Story Tray
             SizedBox(
-              height: 162,
+              height: 112,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 children: [
-                  _AddStatusCard(
-                    userName: currentUser?.displayName ?? 'Saya',
+                  _InstagramTrayItem(
+                    label: 'Cerita Anda',
+                    name: currentUser?.displayName ?? 'Anda',
                     avatarUrl: currentUser?.avatarUrl,
-                    onTap: onPickImageStatus,
-                  ),
-                  if (myGroup != null) ...[
-                    const SizedBox(width: 10),
-                    _StatusPreviewCard(
-                      group: myGroup,
-                      labelOverride: 'Status Saya',
-                      currentUserId: currentUid,
-                      onTap: () {
+                    items: myStatuses,
+                    currentUserId: currentUid,
+                    showAddBadge: true,
+                    onAddTap: onPickImageStatus,
+                    onTap: () {
+                      if (myGroup != null) {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => StatusViewerScreen(
@@ -115,19 +109,23 @@ class StatusTab extends ConsumerWidget {
                             ),
                           ),
                         );
-                      },
-                    ),
-                  ],
-                  for (var i = 0; i < allOtherGroups.length; i++) ...[
-                    const SizedBox(width: 10),
-                    _StatusPreviewCard(
-                      group: allOtherGroups[i],
+                      } else {
+                        onPickImageStatus();
+                      }
+                    },
+                  ),
+                  for (var i = 0; i < orderedTrayGroups.length; i++)
+                    _InstagramTrayItem(
+                      label: orderedTrayGroups[i].userName,
+                      name: orderedTrayGroups[i].userName,
+                      avatarUrl: orderedTrayGroups[i].userAvatarUrl,
+                      items: orderedTrayGroups[i].items,
                       currentUserId: currentUid,
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => StatusViewerScreen(
-                              groups: allOtherGroups,
+                              groups: orderedTrayGroups,
                               initialGroupIndex: i,
                               currentUserId: currentUid,
                             ),
@@ -135,94 +133,70 @@ class StatusTab extends ConsumerWidget {
                         );
                       },
                     ),
-                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            if (myGroup != null)
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                leading: StatusRingAvatar(
-                  name: myGroup.userName,
-                  avatarUrl: myGroup.userAvatarUrl,
-                  items: myStatuses,
-                  currentUserId: currentUid,
-                ),
-                title: const Text(
-                  'Status Saya',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
-                ),
-                subtitle: Text(
-                  '${myStatuses.length} status • ${DateFormatter.formatStatusTime(myStatuses.last.createdAt)}',
-                  style: TextStyle(
-                    color: isDark ? Colors.white60 : AppColors.textSecondaryLight,
-                    fontSize: 13,
-                  ),
-                ),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => StatusViewerScreen(
-                        groups: [myGroup],
-                        initialGroupIndex: 0,
-                        currentUserId: currentUid,
+            Divider(
+              height: 1,
+              thickness: 0.7,
+              color: isDark ? Colors.white10 : const Color(0xFFECEEF0),
+            ),
+            if (feedGroups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 48, 24, 0),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 54,
+                      color: Colors.grey.shade400,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Belum ada cerita',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  );
-                },
-              ),
-            if (unviewedGroups.isNotEmpty) ...[
-              const _SectionHeader(title: 'Pembaruan terkini'),
-              for (var i = 0; i < unviewedGroups.length; i++)
-                _StatusGroupTile(
-                  group: unviewedGroups[i],
+                    const SizedBox(height: 6),
+                    Text(
+                      'Bagikan foto atau teks untuk tampil di feed cerita.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: isDark
+                            ? Colors.white54
+                            : AppColors.textSecondaryLight,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (var i = 0; i < feedGroups.length; i++)
+                _InstagramStoryFeedCard(
+                  group: feedGroups[i],
+                  isOwn: feedGroups[i].userId == currentUid,
                   currentUserId: currentUid,
                   onTap: () {
+                    final targetGroups = feedGroups[i].userId == currentUid
+                        ? [feedGroups[i]]
+                        : orderedTrayGroups;
+                    final initialIndex = feedGroups[i].userId == currentUid
+                        ? 0
+                        : orderedTrayGroups.indexOf(feedGroups[i]);
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => StatusViewerScreen(
-                          groups: unviewedGroups,
-                          initialGroupIndex: i,
+                          groups: targetGroups,
+                          initialGroupIndex: initialIndex < 0 ? 0 : initialIndex,
                           currentUserId: currentUid,
                         ),
                       ),
                     );
                   },
                 ),
-            ],
-            if (viewedGroups.isNotEmpty) ...[
-              const _SectionHeader(title: 'Pembaruan yang telah dilihat'),
-              for (var i = 0; i < viewedGroups.length; i++)
-                _StatusGroupTile(
-                  group: viewedGroups[i],
-                  currentUserId: currentUid,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => StatusViewerScreen(
-                          groups: viewedGroups,
-                          initialGroupIndex: i,
-                          currentUserId: currentUid,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-            if (unviewedGroups.isEmpty && viewedGroups.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                child: Text(
-                  'Belum ada pembaruan status dari kontak.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: isDark ? Colors.white54 : AppColors.textSecondaryLight,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
           ],
         );
       },
@@ -230,14 +204,24 @@ class StatusTab extends ConsumerWidget {
   }
 }
 
-class _AddStatusCard extends StatelessWidget {
-  final String userName;
+class _InstagramTrayItem extends StatelessWidget {
+  final String label;
+  final String name;
   final String? avatarUrl;
+  final List<StatusItem> items;
+  final String currentUserId;
+  final bool showAddBadge;
+  final VoidCallback? onAddTap;
   final VoidCallback onTap;
 
-  const _AddStatusCard({
-    required this.userName,
+  const _InstagramTrayItem({
+    required this.label,
+    required this.name,
     required this.avatarUrl,
+    required this.items,
+    required this.currentUserId,
+    this.showAddBadge = false,
+    this.onAddTap,
     required this.onTap,
   });
 
@@ -247,60 +231,29 @@ class _AddStatusCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 98,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1F2C34) : const Color(0xFFF5F6F6),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? Colors.white12 : const Color(0xFFE7E9EC),
-          ),
-        ),
+        width: 82,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 4),
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                UserAvatar(
-                  name: userName,
-                  avatarUrl: avatarUrl,
-                  radius: 26,
-                ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryGreen,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF1F2C34)
-                            : const Color(0xFFF5F6F6),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.add,
-                      size: 15,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
+            StatusRingAvatar(
+              name: name,
+              avatarUrl: avatarUrl,
+              items: items,
+              currentUserId: currentUserId,
+              radius: 30,
+              showAddBadge: showAddBadge,
+              onAddTap: onAddTap,
             ),
+            const SizedBox(height: 6),
             Text(
-              'Tambah\nstatus',
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              maxLines: 2,
               style: TextStyle(
-                fontSize: 12.5,
-                height: 1.2,
-                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
                 color: isDark ? Colors.white : AppColors.textPrimaryLight,
               ),
             ),
@@ -311,20 +264,20 @@ class _AddStatusCard extends StatelessWidget {
   }
 }
 
-class _StatusPreviewCard extends StatelessWidget {
+class _InstagramStoryFeedCard extends StatelessWidget {
   final UserStatusGroup group;
+  final bool isOwn;
   final String currentUserId;
-  final String? labelOverride;
   final VoidCallback onTap;
 
-  const _StatusPreviewCard({
+  const _InstagramStoryFeedCard({
     required this.group,
+    required this.isOwn,
     required this.currentUserId,
-    this.labelOverride,
     required this.onTap,
   });
 
-  Widget _buildBackground(StatusItem latest) {
+  Widget _buildMediaContent(StatusItem latest) {
     if (latest.type == StatusType.image) {
       if (latest.imageBase64 != null && latest.imageBase64!.isNotEmpty) {
         try {
@@ -332,7 +285,7 @@ class _StatusPreviewCard extends StatelessWidget {
             base64Decode(latest.imageBase64!),
             fit: BoxFit.cover,
             width: double.infinity,
-            height: double.infinity,
+            height: 300,
           );
         } catch (_) {}
       }
@@ -341,25 +294,36 @@ class _StatusPreviewCard extends StatelessWidget {
           latest.imageUrl!,
           fit: BoxFit.cover,
           width: double.infinity,
-          height: double.infinity,
-          errorBuilder: (_, _, _) => Container(color: const Color(0xFF1F2C34)),
+          height: 300,
+          errorBuilder: (_, _, _) => Container(
+            height: 300,
+            color: const Color(0xFF1F2C34),
+            alignment: Alignment.center,
+            child: const Icon(Icons.broken_image_outlined,
+                color: Colors.white54, size: 42),
+          ),
         );
       }
     }
 
     return Container(
-      color: Color(latest.backgroundColor),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 34),
+      width: double.infinity,
+      height: 260,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Color(latest.backgroundColor),
+      ),
       alignment: Alignment.center,
       child: Text(
         latest.text,
-        maxLines: 3,
+        maxLines: 6,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          height: 1.35,
         ),
       ),
     );
@@ -367,122 +331,129 @@ class _StatusPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final latest = group.items.last;
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          width: 98,
-          height: 162,
-          child: Stack(
-            fit: StackFit.expand,
+    final title = isOwn ? 'Status Saya' : group.userName;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Instagram-style Post/Story Header
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+            child: Row(
             children: [
-              _buildBackground(latest),
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.15),
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.72),
-                    ],
-                  ),
+              StatusRingAvatar(
+                name: group.userName,
+                avatarUrl: group.userAvatarUrl,
+                items: group.items,
+                currentUserId: currentUserId,
+                radius: 17,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    Text(
+                      '${group.items.length} status • ${DateFormatter.formatStatusTime(latest.createdAt)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.white60
+                            : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Positioned(
-                top: 8,
-                left: 8,
-                child: StatusRingAvatar(
-                  name: group.userName,
-                  avatarUrl: group.userAvatarUrl,
-                  items: group.items,
-                  currentUserId: currentUserId,
-                  radius: 18,
+              IconButton(
+                icon: const Icon(Icons.more_horiz),
+                onPressed: onTap,
+              ),
+            ],
+          ),
+        ),
+        ),
+        // Story Media / Text Card
+        GestureDetector(
+          onTap: onTap,
+          child: Stack(
+            children: [
+              _buildMediaContent(latest),
+              if (group.items.length > 1)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${group.items.length} cerita',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        // Instagram-style Action Footer
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Row(
+            children: [
+              Icon(
+                Icons.remove_red_eye_outlined,
+                size: 19,
+                color: isDark ? Colors.white70 : AppColors.textSecondaryLight,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${latest.viewedBy.length} dilihat',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white70 : AppColors.textSecondaryLight,
                 ),
               ),
-              Positioned(
-                left: 8,
-                right: 8,
-                bottom: 8,
-                child: Text(
-                  labelOverride ?? group.userName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                  ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onTap,
+                icon: const Icon(Icons.play_circle_outline, size: 18),
+                label: const Text('Lihat cerita'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-
-  const _SectionHeader({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: isDark ? Colors.white70 : AppColors.textPrimaryLight,
+        Divider(
+          height: 1,
+          thickness: 0.7,
+          color: isDark ? Colors.white10 : const Color(0xFFECEEF0),
         ),
-      ),
-    );
-  }
-}
-
-class _StatusGroupTile extends StatelessWidget {
-  final UserStatusGroup group;
-  final String currentUserId;
-  final VoidCallback onTap;
-
-  const _StatusGroupTile({
-    required this.group,
-    required this.currentUserId,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: StatusRingAvatar(
-        name: group.userName,
-        avatarUrl: group.userAvatarUrl,
-        items: group.items,
-        currentUserId: currentUserId,
-      ),
-      title: Text(
-        group.userName,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
-      ),
-      subtitle: Text(
-        DateFormatter.formatStatusTime(group.latestAt),
-        style: TextStyle(
-          color: isDark ? Colors.white60 : AppColors.textSecondaryLight,
-          fontSize: 13,
-        ),
-      ),
-      onTap: onTap,
+      ],
     );
   }
 }

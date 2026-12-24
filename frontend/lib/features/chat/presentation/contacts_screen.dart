@@ -59,7 +59,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
             padding: const EdgeInsets.all(12),
             child: TextField(
               decoration: const InputDecoration(
-                hintText: 'Cari nama atau email...',
+                hintText: 'Cari nama atau nomor HP...',
                 prefixIcon: Icon(Icons.search),
               ),
               onChanged: (val) => setState(() => _query = val.toLowerCase()),
@@ -72,7 +72,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
               data: (users) {
                 final filtered = users.where((u) {
                   return u.displayName.toLowerCase().contains(_query) ||
-                      u.email.toLowerCase().contains(_query);
+                      u.phoneNumber.toLowerCase().contains(_query);
                 }).toList();
 
                 if (filtered.isEmpty) {

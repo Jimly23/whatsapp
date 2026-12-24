@@ -54,7 +54,7 @@ class _WhatsAppCloneAppState extends ConsumerState<WhatsAppCloneApp>
     final authAsync = ref.watch(authStateProvider);
 
     return MaterialApp(
-      title: 'WhatsApp Clone',
+      title: 'YouChat',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

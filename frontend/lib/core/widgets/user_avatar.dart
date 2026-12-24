@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
@@ -24,16 +26,33 @@ class UserAvatar extends StatelessWidget {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
+  ImageProvider<Object>? _resolveImageProvider() {
+    final raw = avatarUrl;
+    if (raw == null || raw.isEmpty) return null;
+    if (raw.startsWith('data:image/')) {
+      final commaIdx = raw.indexOf(',');
+      if (commaIdx != -1) {
+        try {
+          final Uint8List bytes = base64Decode(raw.substring(commaIdx + 1));
+          return MemoryImage(bytes);
+        } catch (_) {
+          return null;
+        }
+      }
+    }
+    return NetworkImage(raw);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasImage = avatarUrl != null && avatarUrl!.isNotEmpty;
+    final imageProvider = _resolveImageProvider();
     return Stack(
       children: [
         CircleAvatar(
           radius: radius,
           backgroundColor: AppColors.secondaryTeal.withValues(alpha: 0.2),
-          backgroundImage: hasImage ? NetworkImage(avatarUrl!) : null,
-          child: hasImage
+          backgroundImage: imageProvider,
+          child: imageProvider != null
               ? null
               : Text(
                   _initials(name),

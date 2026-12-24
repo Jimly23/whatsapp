@@ -95,7 +95,7 @@ class _ForwardMessageScreenState extends ConsumerState<ForwardMessageScreen> {
               data: (users) {
                 final filtered = users.where((u) {
                   return u.displayName.toLowerCase().contains(_query) ||
-                      u.email.toLowerCase().contains(_query);
+                      u.phoneNumber.toLowerCase().contains(_query);
                 }).toList();
 
                 if (filtered.isEmpty) {

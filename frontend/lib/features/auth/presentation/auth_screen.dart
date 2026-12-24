@@ -13,7 +13,7 @@ class AuthScreen extends ConsumerStatefulWidget {
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _isLogin = true;
@@ -24,7 +24,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   void dispose() {
     _nameController.dispose();
-    _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -39,13 +39,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     try {
       final authRepo = ref.read(authRepositoryProvider);
       if (_isLogin) {
-        await authRepo.signInWithEmail(
-          _emailController.text,
+        await authRepo.signInWithPhone(
+          _phoneController.text,
           _passwordController.text,
         );
       } else {
-        await authRepo.registerWithEmail(
-          email: _emailController.text,
+        await authRepo.registerWithPhone(
+          phoneNumber: _phoneController.text,
           password: _passwordController.text,
           displayName: _nameController.text,
         );
@@ -92,7 +92,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      _isLogin ? 'Masuk ke WhatsApp Clone' : 'Buat Akun Baru',
+                      _isLogin ? 'Masuk ke YouChat' : 'Buat Akun YouChat',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.bold,
@@ -101,8 +101,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     const SizedBox(height: 8),
                     Text(
                       _isLogin
-                          ? 'Gunakan email dan password Anda untuk mulai mengobrol.'
-                          : 'Daftarkan akun dengan email dan password.',
+                          ? 'Gunakan nomor HP dan password Anda untuk mulai mengobrol.'
+                          : 'Daftarkan akun dengan nomor HP dan password.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: Colors.grey.shade600,
@@ -118,7 +118,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           border: Border.all(color: Colors.amber.shade700),
                         ),
                         child: const Text(
-                          'Mode Demo Aktif: Login dengan email & password apa saja (min. 6 karakter), atau set API_BASE_URL untuk backend Rust.',
+                          'Mode Demo Aktif: Login dengan nomor HP (min. 8 digit) & password apa saja (min. 6 karakter), atau set API_BASE_URL untuk backend Rust.',
                           style: TextStyle(fontSize: 12.5),
                         ),
                       ),
@@ -142,15 +142,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       const SizedBox(height: 14),
                     ],
                     TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
                       decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        labelText: 'Nomor HP',
+                        hintText: '081234567890',
+                        prefixIcon: Icon(Icons.phone_outlined),
                       ),
                       validator: (val) {
-                        if (val == null || val.trim().isEmpty || !val.contains('@')) {
-                          return 'Masukkan email yang valid';
+                        final digits =
+                            (val ?? '').replaceAll(RegExp(r'\D'), '');
+                        if (digits.length < 8 || digits.length > 15) {
+                          return 'Masukkan nomor HP yang valid (8-15 digit)';
                         }
                         return null;
                       },

@@ -101,7 +101,7 @@ void main() {
               'token': 'fake-jwt',
               'user': {
                 'uid': 'u1',
-                'email': 'alice@example.com',
+                'phoneNumber': '+6281234567890',
                 'displayName': 'Alice',
                 'about': 'Hi',
                 'isOnline': true,
@@ -122,12 +122,13 @@ void main() {
       final ws = _NoopWebSocketService();
       final authRepo = ApiAuthRepository(apiClient: api, wsService: ws);
 
-      final user = await authRepo.registerWithEmail(
-        email: 'alice@example.com',
+      final user = await authRepo.registerWithPhone(
+        phoneNumber: '+6281234567890',
         password: 'password123',
         displayName: 'Alice',
       );
       expect(user.uid, 'u1');
+      expect(user.phoneNumber, '+6281234567890');
       expect(api.token, 'fake-jwt');
 
       await authRepo.signOut();
@@ -228,7 +229,7 @@ void main() {
       await statusRepo.createTextStatus(
         user: const AppUser(
           uid: 'u1',
-          email: 'alice@example.com',
+          phoneNumber: '+6281234567890',
           displayName: 'Alice',
         ),
         text: 'Status halo',

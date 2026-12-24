@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/ws_service.dart';
 import '../domain/app_user.dart';
@@ -6,14 +8,23 @@ import '../domain/app_user.dart';
 abstract class AuthRepository {
   Stream<AppUser?> authStateChanges();
   Future<AppUser?> getCurrentUser();
-  Future<AppUser> signInWithEmail(String email, String password);
-  Future<AppUser> registerWithEmail({
-    required String email,
+  Future<AppUser> signInWithPhone(String phoneNumber, String password);
+  Future<AppUser> registerWithPhone({
+    required String phoneNumber,
     required String password,
     required String displayName,
   });
   Future<void> updateOnlineStatus(bool isOnline);
-  Future<void> updateProfile({String? displayName, String? about});
+  Future<void> updateProfile({
+    String? displayName,
+    String? about,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  });
+  Future<String> uploadProfilePhoto(
+    Uint8List bytes, {
+    String filename = 'avatar.jpg',
+  });
   Future<void> signOut();
 }
 
@@ -67,11 +78,11 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AppUser> signInWithEmail(String email, String password) async {
+  Future<AppUser> signInWithPhone(String phoneNumber, String password) async {
     final data = await _api.post(
       '/api/auth/login',
       body: {
-        'email': email.trim(),
+        'phoneNumber': phoneNumber.trim(),
         'password': password,
       },
     ) as Map<String, dynamic>;
@@ -88,15 +99,15 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AppUser> registerWithEmail({
-    required String email,
+  Future<AppUser> registerWithPhone({
+    required String phoneNumber,
     required String password,
     required String displayName,
   }) async {
     final data = await _api.post(
       '/api/auth/register',
       body: {
-        'email': email.trim(),
+        'phoneNumber': phoneNumber.trim(),
         'password': password,
         'displayName': displayName.trim(),
       },
@@ -132,7 +143,12 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> updateProfile({String? displayName, String? about}) async {
+  Future<void> updateProfile({
+    String? displayName,
+    String? about,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) async {
     if (!_api.hasToken || _currentUser == null) return;
     final body = <String, dynamic>{};
     if (displayName != null && displayName.trim().isNotEmpty) {
@@ -141,12 +157,25 @@ class ApiAuthRepository implements AuthRepository {
     if (about != null) {
       body['about'] = about.trim();
     }
+    if (clearAvatar) {
+      body['avatarUrl'] = '';
+    } else if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      body['avatarUrl'] = avatarUrl.trim();
+    }
     if (body.isEmpty) return;
 
     final data =
         await _api.patch('/api/users/me', body: body) as Map<String, dynamic>;
     _currentUser = AppUser.fromJson(data);
     _controller.add(_currentUser);
+  }
+
+  @override
+  Future<String> uploadProfilePhoto(
+    Uint8List bytes, {
+    String filename = 'avatar.jpg',
+  }) async {
+    return _api.uploadImage(bytes, filename: filename);
   }
 
   @override
@@ -177,15 +206,15 @@ class MockAuthRepository implements AuthRepository {
   static final List<AppUser> demoUsers = [
     AppUser(
       uid: 'demo_me',
-      email: 'demo@whatsapp.clone',
+      phoneNumber: '+6281200000000',
       displayName: 'Anda (Demo)',
-      about: 'Sedang membangun WhatsApp Clone dengan Flutter & Rust',
+      about: 'Sedang menggunakan YouChat dengan Flutter & Rust',
       isOnline: true,
       lastSeen: DateTime.now(),
     ),
     AppUser(
       uid: 'user_budi',
-      email: 'budi@example.com',
+      phoneNumber: '+6281234567891',
       displayName: 'Budi Santoso',
       about: 'Available',
       isOnline: true,
@@ -193,7 +222,7 @@ class MockAuthRepository implements AuthRepository {
     ),
     AppUser(
       uid: 'user_siti',
-      email: 'siti@example.com',
+      phoneNumber: '+6281234567892',
       displayName: 'Siti Rahma',
       about: 'Sibuk kerja dulu ya',
       isOnline: false,
@@ -201,7 +230,7 @@ class MockAuthRepository implements AuthRepository {
     ),
     AppUser(
       uid: 'user_andi',
-      email: 'andi@example.com',
+      phoneNumber: '+6281234567893',
       displayName: 'Andi Wijaya',
       about: 'Flutter & Rust Developer',
       isOnline: false,
@@ -219,13 +248,15 @@ class MockAuthRepository implements AuthRepository {
   Future<AppUser?> getCurrentUser() async => _currentUser;
 
   @override
-  Future<AppUser> signInWithEmail(String email, String password) async {
+  Future<AppUser> signInWithPhone(String phoneNumber, String password) async {
     await Future.delayed(const Duration(milliseconds: 350));
-    if (email.trim().isEmpty || password.length < 6) {
-      throw Exception('Email harus valid dan password minimal 6 karakter.');
+    final digits = phoneNumber.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 8 || password.length < 6) {
+      throw Exception(
+          'Nomor HP minimal 8 digit dan password minimal 6 karakter.');
     }
     _currentUser = demoUsers.first.copyWith(
-      displayName: email.split('@').first,
+      displayName: 'Anda (${phoneNumber.trim()})',
       isOnline: true,
       lastSeen: DateTime.now(),
     );
@@ -234,20 +265,22 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AppUser> registerWithEmail({
-    required String email,
+  Future<AppUser> registerWithPhone({
+    required String phoneNumber,
     required String password,
     required String displayName,
   }) async {
     await Future.delayed(const Duration(milliseconds: 350));
-    if (email.trim().isEmpty ||
+    final digits = phoneNumber.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 8 ||
         password.length < 6 ||
         displayName.trim().isEmpty) {
-      throw Exception('Lengkapi nama, email, dan password (min. 6 karakter).');
+      throw Exception(
+          'Lengkapi nama, nomor HP (min. 8 digit), dan password (min. 6 karakter).');
     }
     _currentUser = AppUser(
       uid: 'demo_me',
-      email: email.trim(),
+      phoneNumber: phoneNumber.trim(),
       displayName: displayName.trim(),
       isOnline: true,
       lastSeen: DateTime.now(),
@@ -268,14 +301,30 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> updateProfile({String? displayName, String? about}) async {
+  Future<void> updateProfile({
+    String? displayName,
+    String? about,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) async {
     if (_currentUser != null) {
       _currentUser = _currentUser!.copyWith(
         displayName: displayName,
         about: about,
+        avatarUrl: avatarUrl,
+        clearAvatar: clearAvatar,
       );
       _controller.add(_currentUser);
     }
+  }
+
+  @override
+  Future<String> uploadProfilePhoto(
+    Uint8List bytes, {
+    String filename = 'avatar.jpg',
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return 'data:image/jpeg;base64,${base64Encode(bytes)}';
   }
 
   @override
