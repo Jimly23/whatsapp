@@ -65,7 +65,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isFirebaseReady = ref.watch(isFirebaseConfiguredProvider);
+    final isBackendReady = ref.watch(isBackendConfiguredProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -108,7 +108,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             color: Colors.grey.shade600,
                           ),
                     ),
-                    if (!isFirebaseReady) ...[
+                    if (!isBackendReady) ...[
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -118,7 +118,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           border: Border.all(color: Colors.amber.shade700),
                         ),
                         child: const Text(
-                          'Mode Demo Aktif: Firebase belum dikonfigurasi. Anda bisa login dengan email & password apa saja (min. 6 karakter) untuk mencoba UI.',
+                          'Mode Demo Aktif: Login dengan email & password apa saja (min. 6 karakter), atau set API_BASE_URL untuk backend Rust.',
                           style: TextStyle(fontSize: 12.5),
                         ),
                       ),

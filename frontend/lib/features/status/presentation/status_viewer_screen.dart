@@ -201,11 +201,16 @@ class _StatusViewerScreenState extends ConsumerState<StatusViewerScreen>
                           _cachedImageBytes!,
                           fit: BoxFit.contain,
                         )
-                      : const Icon(
-                          Icons.broken_image_outlined,
-                          color: Colors.white54,
-                          size: 64,
-                        ),
+                      : (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                          ? Image.network(
+                              item.imageUrl!,
+                              fit: BoxFit.contain,
+                            )
+                          : const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white54,
+                              size: 64,
+                            ),
                 ),
 
               // Top progress bars + header

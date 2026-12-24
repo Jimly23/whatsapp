@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/ws_service.dart';
 import '../domain/app_user.dart';
 
 abstract class AuthRepository {
@@ -17,61 +17,74 @@ abstract class AuthRepository {
   Future<void> signOut();
 }
 
-class FirebaseAuthRepository implements AuthRepository {
-  final FirebaseAuth _auth;
-  final FirebaseFirestore _firestore;
+/// AuthRepository backed by the Rust (Axum + SQLite + JWT + WebSocket) API.
+class ApiAuthRepository implements AuthRepository {
+  final ApiClient _api;
+  final WebSocketService _ws;
+  final _controller = StreamController<AppUser?>.broadcast();
 
-  FirebaseAuthRepository({
-    FirebaseAuth? auth,
-    FirebaseFirestore? firestore,
-  })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestore ?? FirebaseFirestore.instance;
+  AppUser? _currentUser;
+  bool _initialized = false;
+
+  ApiAuthRepository({
+    required ApiClient apiClient,
+    required WebSocketService wsService,
+  })  : _api = apiClient,
+        _ws = wsService;
+
+  Future<AppUser?> _ensureInitialized() async {
+    if (_initialized) return _currentUser;
+    _initialized = true;
+
+    final token = await _api.loadToken();
+    if (token == null || token.isEmpty) {
+      _currentUser = null;
+      return null;
+    }
+
+    try {
+      final data = await _api.get('/api/auth/me') as Map<String, dynamic>;
+      _currentUser = AppUser.fromJson(data);
+      _ws.connect(token);
+      return _currentUser;
+    } catch (_) {
+      await _api.clearToken();
+      _currentUser = null;
+      return null;
+    }
+  }
 
   @override
-  Stream<AppUser?> authStateChanges() {
-    return _auth.authStateChanges().asyncMap((firebaseUser) async {
-      if (firebaseUser == null) return null;
-      final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
-      if (doc.exists && doc.data() != null) {
-        return AppUser.fromMap(doc.data()!, firebaseUser.uid);
-      }
-      return AppUser(
-        uid: firebaseUser.uid,
-        email: firebaseUser.email ?? '',
-        displayName: firebaseUser.displayName ?? 'User',
-      );
-    });
+  Stream<AppUser?> authStateChanges() async* {
+    final user = await _ensureInitialized();
+    yield user;
+    yield* _controller.stream;
   }
 
   @override
   Future<AppUser?> getCurrentUser() async {
-    final firebaseUser = _auth.currentUser;
-    if (firebaseUser == null) return null;
-    final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
-    if (doc.exists && doc.data() != null) {
-      return AppUser.fromMap(doc.data()!, firebaseUser.uid);
-    }
-    return AppUser(
-      uid: firebaseUser.uid,
-      email: firebaseUser.email ?? '',
-      displayName: firebaseUser.displayName ?? 'User',
-    );
+    return _ensureInitialized();
   }
 
   @override
   Future<AppUser> signInWithEmail(String email, String password) async {
-    final credential = await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-    final user = credential.user!;
-    await _firestore.collection('users').doc(user.uid).set({
-      'isOnline': true,
-      'lastSeen': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    final data = await _api.post(
+      '/api/auth/login',
+      body: {
+        'email': email.trim(),
+        'password': password,
+      },
+    ) as Map<String, dynamic>;
 
-    final doc = await _firestore.collection('users').doc(user.uid).get();
-    return AppUser.fromMap(doc.data() ?? {}, user.uid);
+    final token = data['token'] as String;
+    final user = AppUser.fromJson(data['user'] as Map<String, dynamic>);
+
+    await _api.saveToken(token);
+    _currentUser = user;
+    _initialized = true;
+    _ws.connect(token);
+    _controller.add(_currentUser);
+    return user;
   }
 
   @override
@@ -80,63 +93,83 @@ class FirebaseAuthRepository implements AuthRepository {
     required String password,
     required String displayName,
   }) async {
-    final credential = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-    final user = credential.user!;
-    await user.updateDisplayName(displayName.trim());
+    final data = await _api.post(
+      '/api/auth/register',
+      body: {
+        'email': email.trim(),
+        'password': password,
+        'displayName': displayName.trim(),
+      },
+    ) as Map<String, dynamic>;
 
-    final appUser = AppUser(
-      uid: user.uid,
-      email: email.trim(),
-      displayName: displayName.trim(),
-      isOnline: true,
-      lastSeen: DateTime.now(),
-    );
+    final token = data['token'] as String;
+    final user = AppUser.fromJson(data['user'] as Map<String, dynamic>);
 
-    await _firestore.collection('users').doc(user.uid).set(appUser.toMap());
-    return appUser;
+    await _api.saveToken(token);
+    _currentUser = user;
+    _initialized = true;
+    _ws.connect(token);
+    _controller.add(_currentUser);
+    return user;
   }
 
   @override
   Future<void> updateOnlineStatus(bool isOnline) async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-    await _firestore.collection('users').doc(user.uid).set({
-      'isOnline': isOnline,
-      'lastSeen': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    if (!_api.hasToken || _currentUser == null) return;
+    try {
+      await _api.patch(
+        '/api/users/me/presence',
+        body: {'isOnline': isOnline},
+      );
+      _currentUser = _currentUser!.copyWith(
+        isOnline: isOnline,
+        lastSeen: DateTime.now(),
+      );
+      _controller.add(_currentUser);
+    } catch (_) {
+      // Ignore transient lifecycle presence errors
+    }
   }
 
   @override
   Future<void> updateProfile({String? displayName, String? about}) async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-    final updates = <String, dynamic>{};
+    if (!_api.hasToken || _currentUser == null) return;
+    final body = <String, dynamic>{};
     if (displayName != null && displayName.trim().isNotEmpty) {
-      updates['displayName'] = displayName.trim();
-      await user.updateDisplayName(displayName.trim());
+      body['displayName'] = displayName.trim();
     }
     if (about != null) {
-      updates['about'] = about.trim();
+      body['about'] = about.trim();
     }
-    if (updates.isNotEmpty) {
-      await _firestore.collection('users').doc(user.uid).set(
-            updates,
-            SetOptions(merge: true),
-          );
-    }
+    if (body.isEmpty) return;
+
+    final data =
+        await _api.patch('/api/users/me', body: body) as Map<String, dynamic>;
+    _currentUser = AppUser.fromJson(data);
+    _controller.add(_currentUser);
   }
 
   @override
   Future<void> signOut() async {
-    await updateOnlineStatus(false);
-    await _auth.signOut();
+    if (_api.hasToken) {
+      try {
+        await _api.post('/api/auth/logout');
+      } catch (_) {
+        // Proceed with local sign-out even if network call fails
+      }
+    }
+    _ws.disconnect();
+    await _api.clearToken();
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
   }
 }
 
-/// In-memory demo auth repository used when Firebase is not yet configured.
+/// In-memory demo auth repository used when API_BASE_URL is not configured.
 class MockAuthRepository implements AuthRepository {
   final _controller = StreamController<AppUser?>.broadcast();
   AppUser? _currentUser;
@@ -146,7 +179,7 @@ class MockAuthRepository implements AuthRepository {
       uid: 'demo_me',
       email: 'demo@whatsapp.clone',
       displayName: 'Anda (Demo)',
-      about: 'Sedang membangun WhatsApp Clone dengan Flutter',
+      about: 'Sedang membangun WhatsApp Clone dengan Flutter & Rust',
       isOnline: true,
       lastSeen: DateTime.now(),
     ),
@@ -170,7 +203,7 @@ class MockAuthRepository implements AuthRepository {
       uid: 'user_andi',
       email: 'andi@example.com',
       displayName: 'Andi Wijaya',
-      about: 'Flutter Developer',
+      about: 'Flutter & Rust Developer',
       isOnline: false,
       lastSeen: DateTime.now().subtract(const Duration(hours: 3)),
     ),
@@ -207,7 +240,9 @@ class MockAuthRepository implements AuthRepository {
     required String displayName,
   }) async {
     await Future.delayed(const Duration(milliseconds: 350));
-    if (email.trim().isEmpty || password.length < 6 || displayName.trim().isEmpty) {
+    if (email.trim().isEmpty ||
+        password.length < 6 ||
+        displayName.trim().isEmpty) {
       throw Exception('Lengkapi nama, email, dan password (min. 6 karakter).');
     }
     _currentUser = AppUser(

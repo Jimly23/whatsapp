@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class AppUser {
   final String uid;
   final String email;
@@ -22,21 +20,28 @@ class AppUser {
   factory AppUser.fromMap(Map<String, dynamic> map, String uid) {
     final rawLastSeen = map['lastSeen'];
     DateTime? parsedLastSeen;
-    if (rawLastSeen is Timestamp) {
-      parsedLastSeen = rawLastSeen.toDate();
+    if (rawLastSeen is String) {
+      parsedLastSeen = DateTime.tryParse(rawLastSeen)?.toLocal();
     } else if (rawLastSeen is DateTime) {
       parsedLastSeen = rawLastSeen;
+    } else if (rawLastSeen is int) {
+      parsedLastSeen = DateTime.fromMillisecondsSinceEpoch(rawLastSeen);
     }
 
     return AppUser(
       uid: uid,
       email: (map['email'] as String?) ?? '',
       displayName: (map['displayName'] as String?) ?? 'User',
-      about: (map['about'] as String?) ?? 'Hey there! I am using WhatsApp Clone.',
+      about:
+          (map['about'] as String?) ?? 'Hey there! I am using WhatsApp Clone.',
       avatarUrl: map['avatarUrl'] as String?,
       isOnline: (map['isOnline'] as bool?) ?? false,
       lastSeen: parsedLastSeen,
     );
+  }
+
+  factory AppUser.fromJson(Map<String, dynamic> json) {
+    return AppUser.fromMap(json, (json['uid'] as String?) ?? '');
   }
 
   Map<String, dynamic> toMap() {
@@ -47,9 +52,11 @@ class AppUser {
       'about': about,
       'avatarUrl': avatarUrl,
       'isOnline': isOnline,
-      'lastSeen': lastSeen != null ? Timestamp.fromDate(lastSeen!) : FieldValue.serverTimestamp(),
+      'lastSeen': lastSeen?.toUtc().toIso8601String(),
     };
   }
+
+  Map<String, dynamic> toJson() => toMap();
 
   AppUser copyWith({
     String? displayName,

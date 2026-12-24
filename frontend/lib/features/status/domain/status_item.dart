@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 enum StatusType {
   text,
   image;
@@ -20,6 +18,7 @@ class StatusItem {
   final StatusType type;
   final String text;
   final String? imageBase64;
+  final String? imageUrl;
   final int backgroundColor;
   final DateTime createdAt;
   final DateTime expiresAt;
@@ -33,6 +32,7 @@ class StatusItem {
     required this.type,
     this.text = '',
     this.imageBase64,
+    this.imageUrl,
     this.backgroundColor = 0xFF075E54,
     required this.createdAt,
     required this.expiresAt,
@@ -45,8 +45,11 @@ class StatusItem {
 
   factory StatusItem.fromMap(Map<String, dynamic> map, String id) {
     DateTime parseDate(dynamic raw, DateTime fallback) {
-      if (raw is Timestamp) return raw.toDate();
+      if (raw is String) {
+        return DateTime.tryParse(raw)?.toLocal() ?? fallback;
+      }
       if (raw is DateTime) return raw;
+      if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
       return fallback;
     }
 
@@ -65,6 +68,7 @@ class StatusItem {
       type: StatusType.fromString(map['type'] as String?),
       text: (map['text'] as String?) ?? '',
       imageBase64: map['imageBase64'] as String?,
+      imageUrl: map['imageUrl'] as String?,
       backgroundColor: (map['backgroundColor'] as num?)?.toInt() ?? 0xFF075E54,
       createdAt: created,
       expiresAt: expires,
@@ -72,20 +76,28 @@ class StatusItem {
     );
   }
 
+  factory StatusItem.fromJson(Map<String, dynamic> json) {
+    return StatusItem.fromMap(json, (json['id'] as String?) ?? '');
+  }
+
   Map<String, dynamic> toMap() {
     return {
+      'id': id,
       'userId': userId,
       'userName': userName,
-      if (userAvatarUrl != null) 'userAvatarUrl': userAvatarUrl,
+      'userAvatarUrl': ?userAvatarUrl,
       'type': type.name,
       'text': text,
-      if (imageBase64 != null) 'imageBase64': imageBase64,
+      'imageBase64': ?imageBase64,
+      'imageUrl': ?imageUrl,
       'backgroundColor': backgroundColor,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'expiresAt': Timestamp.fromDate(expiresAt),
+      'createdAt': createdAt.toUtc().toIso8601String(),
+      'expiresAt': expiresAt.toUtc().toIso8601String(),
       'viewedBy': viewedBy,
     };
   }
+
+  Map<String, dynamic> toJson() => toMap();
 
   StatusItem copyWith({
     List<String>? viewedBy,
@@ -98,6 +110,7 @@ class StatusItem {
       type: type,
       text: text,
       imageBase64: imageBase64,
+      imageUrl: imageUrl,
       backgroundColor: backgroundColor,
       createdAt: createdAt,
       expiresAt: expiresAt,

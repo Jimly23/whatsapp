@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 enum MessageStatus {
   sending,
   sent,
@@ -117,10 +115,12 @@ class ChatMessage {
   factory ChatMessage.fromMap(Map<String, dynamic> map, String id) {
     final rawTs = map['timestamp'];
     DateTime parsedTs = DateTime.now();
-    if (rawTs is Timestamp) {
-      parsedTs = rawTs.toDate();
+    if (rawTs is String) {
+      parsedTs = DateTime.tryParse(rawTs)?.toLocal() ?? DateTime.now();
     } else if (rawTs is DateTime) {
       parsedTs = rawTs;
+    } else if (rawTs is int) {
+      parsedTs = DateTime.fromMillisecondsSinceEpoch(rawTs);
     }
 
     final rawReply = map['replyTo'];
@@ -146,22 +146,29 @@ class ChatMessage {
     );
   }
 
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    return ChatMessage.fromMap(json, (json['id'] as String?) ?? '');
+  }
+
   Map<String, dynamic> toMap() {
     return {
+      'id': id,
       'chatId': chatId,
       'senderId': senderId,
       'text': text,
-      'timestamp': Timestamp.fromDate(timestamp),
+      'timestamp': timestamp.toUtc().toIso8601String(),
       'status': status.name,
       'type': type.name,
-      if (imageBase64 != null) 'imageBase64': imageBase64,
-      if (imageUrl != null) 'imageUrl': imageUrl,
+      'imageBase64': ?imageBase64,
+      'imageUrl': ?imageUrl,
       if (replyTo != null) 'replyTo': replyTo!.toMap(),
       'isForwarded': isForwarded,
       'isDeleted': isDeleted,
       'deletedFor': deletedFor,
     };
   }
+
+  Map<String, dynamic> toJson() => toMap();
 
   ChatMessage copyWith({
     String? text,

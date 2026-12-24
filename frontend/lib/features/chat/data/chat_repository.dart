@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/ws_service.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/app_user.dart';
 import '../domain/chat_message.dart';
@@ -11,7 +13,10 @@ abstract class ChatRepository {
   Stream<List<ChatMessage>> watchMessages(String chatId);
   Stream<List<AppUser>> watchAllUsers(String currentUserId);
   Stream<AppUser?> watchUser(String userId);
-  Future<String> getOrCreatePrivateChat(String currentUserId, String otherUserId);
+  Future<String> getOrCreatePrivateChat(
+    String currentUserId,
+    String otherUserId,
+  );
   Future<void> sendMessage({
     required String chatId,
     required String senderId,
@@ -36,64 +41,276 @@ abstract class ChatRepository {
   Future<void> markChatAsRead(String chatId, String currentUserId);
 }
 
-class FirestoreChatRepository implements ChatRepository {
-  final FirebaseFirestore _firestore;
+/// ChatRepository backed by the Rust REST + WebSocket API.
+class ApiChatRepository implements ChatRepository {
+  final ApiClient _api;
+  final WebSocketService _ws;
 
-  FirestoreChatRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+  final _chatsController = StreamController<List<ChatThread>>.broadcast();
+  final _messagesController = StreamController<String>.broadcast();
+  final _usersController = StreamController<List<AppUser>>.broadcast();
+  final _userUpdateController = StreamController<String>.broadcast();
 
-  String _privateChatId(String uidA, String uidB) {
-    final sorted = [uidA, uidB]..sort();
-    return '${sorted[0]}_${sorted[1]}';
+  final Map<String, ChatThread> _chatsById = {};
+  final Map<String, List<ChatMessage>> _messagesByChat = {};
+  final Map<String, AppUser> _usersById = {};
+
+  StreamSubscription<Map<String, dynamic>>? _wsSubscription;
+
+  ApiChatRepository({
+    required ApiClient apiClient,
+    required WebSocketService wsService,
+  })  : _api = apiClient,
+        _ws = wsService {
+    _wsSubscription = _ws.events.listen(_handleWsEvent);
+  }
+
+  void _handleWsEvent(Map<String, dynamic> payload) {
+    final event = payload['event'] as String?;
+    switch (event) {
+      case 'message:new':
+        final chatId = payload['chatId'] as String?;
+        final rawMsg = payload['message'];
+        if (chatId != null && rawMsg is Map<String, dynamic>) {
+          final msg = ChatMessage.fromJson(rawMsg);
+          final list = _messagesByChat.putIfAbsent(chatId, () => []);
+          final existingIndex = list.indexWhere((m) => m.id == msg.id);
+          if (existingIndex == -1) {
+            list.insert(0, msg);
+          } else {
+            list[existingIndex] = msg;
+          }
+          _messagesController.add(chatId);
+        }
+        break;
+
+      case 'message:deleted':
+        final chatId = payload['chatId'] as String?;
+        final messageId = payload['messageId'] as String?;
+        final scope = payload['scope'] as String?;
+        final userId = payload['userId'] as String?;
+        if (chatId == null || messageId == null) return;
+        final list = _messagesByChat[chatId];
+        if (list == null) return;
+        final idx = list.indexWhere((m) => m.id == messageId);
+        if (idx == -1) return;
+        if (scope == 'everyone') {
+          list[idx] = list[idx].copyWith(
+            isDeleted: true,
+            text: '',
+            type: MessageType.text,
+            clearImageBase64: true,
+            clearImageUrl: true,
+            clearReplyTo: true,
+          );
+        } else if (scope == 'me' && userId != null) {
+          final existing = list[idx];
+          if (!existing.deletedFor.contains(userId)) {
+            list[idx] = existing.copyWith(
+              deletedFor: [...existing.deletedFor, userId],
+            );
+          }
+        }
+        _messagesController.add(chatId);
+        break;
+
+      case 'message:read':
+        final chatId = payload['chatId'] as String?;
+        final readerId = payload['readerId'] as String?;
+        if (chatId == null || readerId == null) return;
+        final list = _messagesByChat[chatId];
+        if (list != null) {
+          bool changed = false;
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].senderId != readerId &&
+                list[i].status != MessageStatus.read) {
+              list[i] = list[i].copyWith(status: MessageStatus.read);
+              changed = true;
+            }
+          }
+          if (changed) _messagesController.add(chatId);
+        }
+        break;
+
+      case 'chat:updated':
+        final rawChat = payload['chat'];
+        if (rawChat is Map<String, dynamic>) {
+          final chat = ChatThread.fromJson(rawChat);
+          _chatsById[chat.id] = chat;
+          _chatsController.add(_sortedChats());
+        }
+        break;
+
+      case 'typing:update':
+        final chatId = payload['chatId'] as String?;
+        final userId = payload['userId'] as String?;
+        final isTyping = payload['isTyping'] == true;
+        if (chatId == null || userId == null) return;
+        final existing = _chatsById[chatId];
+        if (existing != null) {
+          final updatedTyping = Map<String, DateTime>.from(existing.typingUsers);
+          if (isTyping) {
+            updatedTyping[userId] = DateTime.now();
+          } else {
+            updatedTyping.remove(userId);
+          }
+          _chatsById[chatId] = existing.copyWith(typingUsers: updatedTyping);
+          _chatsController.add(_sortedChats());
+        }
+        break;
+
+      case 'user:presence':
+        final userId = payload['userId'] as String?;
+        final isOnline = payload['isOnline'] == true;
+        final rawLastSeen = payload['lastSeen'] as String?;
+        if (userId == null) return;
+        final existing = _usersById[userId];
+        if (existing != null) {
+          _usersById[userId] = existing.copyWith(
+            isOnline: isOnline,
+            lastSeen: rawLastSeen != null
+                ? DateTime.tryParse(rawLastSeen)?.toLocal()
+                : DateTime.now(),
+          );
+          _usersController.add(_usersById.values.toList());
+          _userUpdateController.add(userId);
+        }
+        break;
+    }
+  }
+
+  List<ChatThread> _sortedChats([String? currentUserId]) {
+    final list = _chatsById.values
+        .where((c) =>
+            currentUserId == null || c.participants.contains(currentUserId))
+        .toList()
+      ..sort(
+        (a, b) => (b.lastMessageTime ?? DateTime(2000))
+            .compareTo(a.lastMessageTime ?? DateTime(2000)),
+      );
+    return list;
+  }
+
+  Future<void> _fetchChats() async {
+    final data = await _api.get('/api/chats') as List<dynamic>;
+    _chatsById.clear();
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final chat = ChatThread.fromJson(item);
+        _chatsById[chat.id] = chat;
+      }
+    }
+    _chatsController.add(_sortedChats());
+  }
+
+  Future<void> _fetchChat(String chatId) async {
+    final data = await _api.get('/api/chats/$chatId') as Map<String, dynamic>;
+    final chat = ChatThread.fromJson(data);
+    _chatsById[chat.id] = chat;
+    _chatsController.add(_sortedChats());
+  }
+
+  Future<void> _fetchMessages(String chatId) async {
+    final data =
+        await _api.get('/api/chats/$chatId/messages') as List<dynamic>;
+    final parsed = data
+        .whereType<Map<String, dynamic>>()
+        .map(ChatMessage.fromJson)
+        .toList();
+    _messagesByChat[chatId] = parsed;
+    _messagesController.add(chatId);
+  }
+
+  Future<void> _fetchUsers() async {
+    final data = await _api.get('/api/users') as List<dynamic>;
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final user = AppUser.fromJson(item);
+        _usersById[user.uid] = user;
+      }
+    }
+    _usersController.add(_usersById.values.toList());
+  }
+
+  Future<AppUser?> _fetchUser(String userId) async {
+    try {
+      final data = await _api.get('/api/users/$userId') as Map<String, dynamic>;
+      final user = AppUser.fromJson(data);
+      _usersById[user.uid] = user;
+      _userUpdateController.add(user.uid);
+      return user;
+    } catch (_) {
+      return _usersById[userId];
+    }
   }
 
   @override
-  Stream<List<ChatThread>> watchUserChats(String currentUserId) {
-    return _firestore
-        .collection('chats')
-        .where('participants', arrayContains: currentUserId)
-        .orderBy('lastMessageTime', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((doc) => ChatThread.fromMap(doc.data(), doc.id))
-            .toList());
+  Stream<List<ChatThread>> watchUserChats(String currentUserId) async* {
+    if (_chatsById.isNotEmpty) {
+      yield _sortedChats(currentUserId);
+    }
+    try {
+      await _fetchChats();
+    } catch (_) {
+      // Emit whatever is cached if fetch temporarily fails
+    }
+    yield _sortedChats(currentUserId);
+    yield* _chatsController.stream.map((_) => _sortedChats(currentUserId));
   }
 
   @override
-  Stream<ChatThread?> watchChat(String chatId) {
-    return _firestore.collection('chats').doc(chatId).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return ChatThread.fromMap(doc.data()!, doc.id);
-    });
+  Stream<ChatThread?> watchChat(String chatId) async* {
+    if (_chatsById.containsKey(chatId)) {
+      yield _chatsById[chatId];
+    }
+    try {
+      await _fetchChat(chatId);
+    } catch (_) {
+      // Ignore transient errors
+    }
+    yield _chatsById[chatId];
+    yield* _chatsController.stream.map((_) => _chatsById[chatId]);
   }
 
   @override
-  Stream<List<ChatMessage>> watchMessages(String chatId) {
-    return _firestore
-        .collection('chats')
-        .doc(chatId)
-        .collection('messages')
-        .orderBy('timestamp', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((doc) => ChatMessage.fromMap(doc.data(), doc.id))
-            .toList());
+  Stream<List<ChatMessage>> watchMessages(String chatId) async* {
+    if (_messagesByChat.containsKey(chatId)) {
+      yield List.unmodifiable(_messagesByChat[chatId]!);
+    }
+    try {
+      await _fetchMessages(chatId);
+    } catch (_) {
+      // Keep cached messages on transient error
+    }
+    yield List.unmodifiable(_messagesByChat[chatId] ?? const []);
+    yield* _messagesController.stream
+        .where((id) => id == chatId)
+        .map((_) => List.unmodifiable(_messagesByChat[chatId] ?? const []));
   }
 
   @override
-  Stream<List<AppUser>> watchAllUsers(String currentUserId) {
-    return _firestore.collection('users').snapshots().map((snap) => snap.docs
-        .where((doc) => doc.id != currentUserId)
-        .map((doc) => AppUser.fromMap(doc.data(), doc.id))
-        .toList());
+  Stream<List<AppUser>> watchAllUsers(String currentUserId) async* {
+    try {
+      await _fetchUsers();
+    } catch (_) {
+      // Ignore transient errors
+    }
+    yield _usersById.values.where((u) => u.uid != currentUserId).toList();
+    yield* _usersController.stream.map(
+      (users) => users.where((u) => u.uid != currentUserId).toList(),
+    );
   }
 
   @override
-  Stream<AppUser?> watchUser(String userId) {
-    return _firestore.collection('users').doc(userId).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return AppUser.fromMap(doc.data()!, doc.id);
-    });
+  Stream<AppUser?> watchUser(String userId) async* {
+    if (_usersById.containsKey(userId)) {
+      yield _usersById[userId];
+    }
+    final fetched = await _fetchUser(userId);
+    yield fetched;
+    yield* _userUpdateController.stream
+        .where((id) => id == userId)
+        .map((_) => _usersById[userId]);
   }
 
   @override
@@ -101,23 +318,14 @@ class FirestoreChatRepository implements ChatRepository {
     String currentUserId,
     String otherUserId,
   ) async {
-    final chatId = _privateChatId(currentUserId, otherUserId);
-    final docRef = _firestore.collection('chats').doc(chatId);
-    final doc = await docRef.get();
-    if (!doc.exists) {
-      await docRef.set({
-        'participants': [currentUserId, otherUserId],
-        'lastMessage': '',
-        'lastMessageSenderId': '',
-        'lastMessageTime': FieldValue.serverTimestamp(),
-        'unreadCounts': {
-          currentUserId: 0,
-          otherUserId: 0,
-        },
-        'typing': <String, dynamic>{},
-      });
-    }
-    return chatId;
+    final data = await _api.post(
+      '/api/chats/private',
+      body: {'otherUserId': otherUserId},
+    ) as Map<String, dynamic>;
+    final chat = ChatThread.fromJson(data);
+    _chatsById[chat.id] = chat;
+    _chatsController.add(_sortedChats());
+    return chat.id;
   }
 
   @override
@@ -133,56 +341,46 @@ class FirestoreChatRepository implements ChatRepository {
     bool isForwarded = false,
   }) async {
     final trimmed = text.trim();
+    String? resolvedImageUrl = imageUrl;
+
+    if (type == MessageType.image &&
+        (resolvedImageUrl == null || resolvedImageUrl.isEmpty) &&
+        imageBase64 != null &&
+        imageBase64.isNotEmpty) {
+      final bytes = base64Decode(imageBase64);
+      resolvedImageUrl = await _api.uploadImage(
+        bytes,
+        filename: 'chat_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+    }
+
     final hasImage = type == MessageType.image &&
-        ((imageBase64 != null && imageBase64.isNotEmpty) ||
-            (imageUrl != null && imageUrl.isNotEmpty));
+        resolvedImageUrl != null &&
+        resolvedImageUrl.isNotEmpty;
     if (trimmed.isEmpty && !hasImage) return;
 
-    final chatRef = _firestore.collection('chats').doc(chatId);
-    final messageRef = chatRef.collection('messages').doc();
-
-    final lastMsgPreview = type == MessageType.image
-        ? (trimmed.isNotEmpty ? '📷 $trimmed' : '📷 Foto')
-        : trimmed;
-
-    final batch = _firestore.batch();
-    batch.set(messageRef, {
-      'chatId': chatId,
-      'senderId': senderId,
-      'text': trimmed,
-      'timestamp': FieldValue.serverTimestamp(),
-      'status': MessageStatus.sent.name,
-      'type': type.name,
-      if (imageBase64 != null) 'imageBase64': imageBase64,
-      if (imageUrl != null) 'imageUrl': imageUrl,
-      if (replyTo != null) 'replyTo': replyTo.toMap(),
-      'isForwarded': isForwarded,
-      'isDeleted': false,
-      'deletedFor': <String>[],
-    });
-
-    batch.set(
-      chatRef,
-      {
-        'lastMessage': lastMsgPreview,
-        'lastMessageSenderId': senderId,
-        'lastMessageTime': FieldValue.serverTimestamp(),
-        'unreadCounts.$receiverId': FieldValue.increment(1),
-        'typing.$senderId': FieldValue.delete(),
+    final data = await _api.post(
+      '/api/chats/$chatId/messages',
+      body: {
+        'text': trimmed,
+        'type': type.name,
+        'imageUrl': ?resolvedImageUrl,
+        if (replyTo != null) 'replyTo': replyTo.toMap(),
+        'isForwarded': isForwarded,
       },
-      SetOptions(merge: true),
-    );
+    ) as Map<String, dynamic>;
 
-    await batch.commit();
+    final msg = ChatMessage.fromJson(data);
+    final list = _messagesByChat.putIfAbsent(chatId, () => []);
+    if (!list.any((m) => m.id == msg.id)) {
+      list.insert(0, msg);
+      _messagesController.add(chatId);
+    }
   }
 
   @override
   Future<void> setTyping(String chatId, String userId, bool isTyping) async {
-    final chatRef = _firestore.collection('chats').doc(chatId);
-    await chatRef.update({
-      'typing.$userId':
-          isTyping ? FieldValue.serverTimestamp() : FieldValue.delete(),
-    });
+    _ws.sendTyping(chatId, isTyping);
   }
 
   @override
@@ -190,34 +388,10 @@ class FirestoreChatRepository implements ChatRepository {
     required String chatId,
     required String messageId,
   }) async {
-    final chatRef = _firestore.collection('chats').doc(chatId);
-    final msgRef = chatRef.collection('messages').doc(messageId);
-
-    final latestSnap = await chatRef
-        .collection('messages')
-        .orderBy('timestamp', descending: true)
-        .limit(1)
-        .get();
-
-    final batch = _firestore.batch();
-    batch.update(msgRef, {
-      'isDeleted': true,
-      'text': '',
-      'type': MessageType.text.name,
-      'imageBase64': FieldValue.delete(),
-      'imageUrl': FieldValue.delete(),
-      'replyTo': FieldValue.delete(),
-    });
-
-    if (latestSnap.docs.isNotEmpty && latestSnap.docs.first.id == messageId) {
-      batch.set(
-        chatRef,
-        {'lastMessage': 'Pesan ini telah dihapus'},
-        SetOptions(merge: true),
-      );
-    }
-
-    await batch.commit();
+    await _api.delete(
+      '/api/chats/$chatId/messages/$messageId',
+      query: {'scope': 'everyone'},
+    );
   }
 
   @override
@@ -226,42 +400,27 @@ class FirestoreChatRepository implements ChatRepository {
     required String messageId,
     required String currentUserId,
   }) async {
-    final msgRef = _firestore
-        .collection('chats')
-        .doc(chatId)
-        .collection('messages')
-        .doc(messageId);
-    await msgRef.update({
-      'deletedFor': FieldValue.arrayUnion([currentUserId]),
-    });
+    await _api.delete(
+      '/api/chats/$chatId/messages/$messageId',
+      query: {'scope': 'me'},
+    );
   }
 
   @override
   Future<void> markChatAsRead(String chatId, String currentUserId) async {
-    final chatRef = _firestore.collection('chats').doc(chatId);
-    await chatRef.set({
-      'unreadCounts.$currentUserId': 0,
-    }, SetOptions(merge: true));
+    await _api.post('/api/chats/$chatId/read');
+  }
 
-    final unreadMessages = await chatRef
-        .collection('messages')
-        .where('status', isNotEqualTo: MessageStatus.read.name)
-        .get();
-
-    final toUpdate = unreadMessages.docs
-        .where((doc) => doc.data()['senderId'] != currentUserId)
-        .toList();
-
-    if (toUpdate.isEmpty) return;
-    final batch = _firestore.batch();
-    for (final doc in toUpdate) {
-      batch.update(doc.reference, {'status': MessageStatus.read.name});
-    }
-    await batch.commit();
+  void dispose() {
+    _wsSubscription?.cancel();
+    _chatsController.close();
+    _messagesController.close();
+    _usersController.close();
+    _userUpdateController.close();
   }
 }
 
-/// In-memory demo chat repository used when Firebase is not yet configured.
+/// In-memory demo chat repository used when API_BASE_URL is not configured.
 class MockChatRepository implements ChatRepository {
   final _chatsController = StreamController<List<ChatThread>>.broadcast();
   final _messagesController = StreamController<String>.broadcast();
@@ -310,7 +469,7 @@ class MockChatRepository implements ChatRepository {
         id: 'm3',
         chatId: 'demo_me_user_siti',
         senderId: 'user_siti',
-        text: 'Mantap, pakai Firebase Auth & Firestore kan?',
+        text: 'Mantap, pakai backend Rust & SQLite kan?',
         timestamp: DateTime.now().subtract(const Duration(hours: 2, minutes: 5)),
         status: MessageStatus.read,
       ),
@@ -363,8 +522,10 @@ class MockChatRepository implements ChatRepository {
     final list = _chats
         .where((c) => c.participants.contains(currentUserId))
         .toList()
-      ..sort((a, b) => (b.lastMessageTime ?? DateTime(2000))
-          .compareTo(a.lastMessageTime ?? DateTime(2000)));
+      ..sort(
+        (a, b) => (b.lastMessageTime ?? DateTime(2000))
+            .compareTo(a.lastMessageTime ?? DateTime(2000)),
+      );
     return list;
   }
 

@@ -15,7 +15,7 @@ Future<void> _loginDemo(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        isFirebaseConfiguredProvider.overrideWithValue(false),
+        isBackendConfiguredProvider.overrideWithValue(false),
       ],
       child: const WhatsAppCloneApp(),
     ),

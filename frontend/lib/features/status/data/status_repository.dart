@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/ws_service.dart';
 import '../../auth/domain/app_user.dart';
 import '../domain/status_item.dart';
 
@@ -19,25 +21,82 @@ abstract class StatusRepository {
   Future<void> deleteStatus(String statusId);
 }
 
-class FirestoreStatusRepository implements StatusRepository {
-  final FirebaseFirestore _firestore;
+/// StatusRepository backed by the Rust REST + WebSocket API.
+class ApiStatusRepository implements StatusRepository {
+  final ApiClient _api;
+  final WebSocketService _ws;
+  final _controller = StreamController<List<StatusItem>>.broadcast();
+  final List<StatusItem> _statuses = [];
+  StreamSubscription<Map<String, dynamic>>? _wsSubscription;
 
-  FirestoreStatusRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+  ApiStatusRepository({
+    required ApiClient apiClient,
+    required WebSocketService wsService,
+  })  : _api = apiClient,
+        _ws = wsService {
+    _wsSubscription = _ws.events.listen(_handleWsEvent);
+  }
+
+  void _handleWsEvent(Map<String, dynamic> payload) {
+    final event = payload['event'] as String?;
+    switch (event) {
+      case 'status:new':
+        final raw = payload['status'];
+        if (raw is Map<String, dynamic>) {
+          final item = StatusItem.fromJson(raw);
+          if (!_statuses.any((s) => s.id == item.id)) {
+            _statuses.add(item);
+            _controller.add(_activeSorted());
+          }
+        }
+        break;
+      case 'status:viewed':
+        final statusId = payload['statusId'] as String?;
+        final viewerId = payload['viewerId'] as String?;
+        if (statusId == null || viewerId == null) return;
+        final idx = _statuses.indexWhere((s) => s.id == statusId);
+        if (idx != -1 && !_statuses[idx].viewedBy.contains(viewerId)) {
+          _statuses[idx] = _statuses[idx].copyWith(
+            viewedBy: [..._statuses[idx].viewedBy, viewerId],
+          );
+          _controller.add(_activeSorted());
+        }
+        break;
+      case 'status:deleted':
+        final statusId = payload['statusId'] as String?;
+        if (statusId == null) return;
+        _statuses.removeWhere((s) => s.id == statusId);
+        _controller.add(_activeSorted());
+        break;
+    }
+  }
+
+  List<StatusItem> _activeSorted() {
+    final now = DateTime.now();
+    return _statuses.where((s) => s.expiresAt.isAfter(now)).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  }
+
+  Future<void> _fetchStatuses() async {
+    final data = await _api.get('/api/statuses') as List<dynamic>;
+    _statuses
+      ..clear()
+      ..addAll(data.whereType<Map<String, dynamic>>().map(StatusItem.fromJson));
+    _controller.add(_activeSorted());
+  }
 
   @override
-  Stream<List<StatusItem>> watchActiveStatuses() {
-    return _firestore
-        .collection('statuses')
-        .orderBy('createdAt', descending: false)
-        .snapshots()
-        .map((snap) {
-      final now = DateTime.now();
-      return snap.docs
-          .map((doc) => StatusItem.fromMap(doc.data(), doc.id))
-          .where((item) => item.expiresAt.isAfter(now))
-          .toList();
-    });
+  Stream<List<StatusItem>> watchActiveStatuses() async* {
+    if (_statuses.isNotEmpty) {
+      yield _activeSorted();
+    }
+    try {
+      await _fetchStatuses();
+    } catch (_) {
+      // Keep cached statuses on transient error
+    }
+    yield _activeSorted();
+    yield* _controller.stream.map((_) => _activeSorted());
   }
 
   @override
@@ -48,19 +107,14 @@ class FirestoreStatusRepository implements StatusRepository {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-
-    final now = DateTime.now();
-    await _firestore.collection('statuses').add({
-      'userId': user.uid,
-      'userName': user.displayName,
-      if (user.avatarUrl != null) 'userAvatarUrl': user.avatarUrl,
-      'type': StatusType.text.name,
-      'text': trimmed,
-      'backgroundColor': backgroundColor,
-      'createdAt': Timestamp.fromDate(now),
-      'expiresAt': Timestamp.fromDate(now.add(const Duration(hours: 24))),
-      'viewedBy': <String>[],
-    });
+    await _api.post(
+      '/api/statuses',
+      body: {
+        'type': StatusType.text.name,
+        'text': trimmed,
+        'backgroundColor': backgroundColor,
+      },
+    );
   }
 
   @override
@@ -70,36 +124,39 @@ class FirestoreStatusRepository implements StatusRepository {
     String caption = '',
   }) async {
     if (imageBase64.isEmpty) return;
-
-    final now = DateTime.now();
-    await _firestore.collection('statuses').add({
-      'userId': user.uid,
-      'userName': user.displayName,
-      if (user.avatarUrl != null) 'userAvatarUrl': user.avatarUrl,
-      'type': StatusType.image.name,
-      'text': caption.trim(),
-      'imageBase64': imageBase64,
-      'backgroundColor': 0xFF000000,
-      'createdAt': Timestamp.fromDate(now),
-      'expiresAt': Timestamp.fromDate(now.add(const Duration(hours: 24))),
-      'viewedBy': <String>[],
-    });
+    final bytes = base64Decode(imageBase64);
+    final imageUrl = await _api.uploadImage(
+      bytes,
+      filename: 'status_${DateTime.now().millisecondsSinceEpoch}.jpg',
+    );
+    await _api.post(
+      '/api/statuses',
+      body: {
+        'type': StatusType.image.name,
+        'text': caption.trim(),
+        'imageUrl': imageUrl,
+        'backgroundColor': 0xFF000000,
+      },
+    );
   }
 
   @override
   Future<void> markAsViewed(String statusId, String viewerId) async {
-    await _firestore.collection('statuses').doc(statusId).update({
-      'viewedBy': FieldValue.arrayUnion([viewerId]),
-    });
+    await _api.post('/api/statuses/$statusId/view');
   }
 
   @override
   Future<void> deleteStatus(String statusId) async {
-    await _firestore.collection('statuses').doc(statusId).delete();
+    await _api.delete('/api/statuses/$statusId');
+  }
+
+  void dispose() {
+    _wsSubscription?.cancel();
+    _controller.close();
   }
 }
 
-/// In-memory demo status repository used when Firebase is not configured.
+/// In-memory demo status repository used when API_BASE_URL is not configured.
 class MockStatusRepository implements StatusRepository {
   final _controller = StreamController<List<StatusItem>>.broadcast();
 

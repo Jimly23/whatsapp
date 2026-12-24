@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class ChatThread {
   final String id;
   final List<String> participants;
@@ -42,10 +40,12 @@ class ChatThread {
   factory ChatThread.fromMap(Map<String, dynamic> map, String id) {
     final rawTime = map['lastMessageTime'];
     DateTime? parsedTime;
-    if (rawTime is Timestamp) {
-      parsedTime = rawTime.toDate();
+    if (rawTime is String) {
+      parsedTime = DateTime.tryParse(rawTime)?.toLocal();
     } else if (rawTime is DateTime) {
       parsedTime = rawTime;
+    } else if (rawTime is int) {
+      parsedTime = DateTime.fromMillisecondsSinceEpoch(rawTime);
     }
 
     final rawUnread = map['unreadCounts'] as Map<String, dynamic>? ?? {};
@@ -56,8 +56,9 @@ class ChatThread {
     final rawTyping = map['typing'] as Map<String, dynamic>? ?? {};
     final typingMap = <String, DateTime>{};
     rawTyping.forEach((key, value) {
-      if (value is Timestamp) {
-        typingMap[key] = value.toDate();
+      if (value is String) {
+        final dt = DateTime.tryParse(value)?.toLocal();
+        if (dt != null) typingMap[key] = dt;
       } else if (value is DateTime) {
         typingMap[key] = value;
       } else if (value == true) {
@@ -76,20 +77,25 @@ class ChatThread {
     );
   }
 
+  factory ChatThread.fromJson(Map<String, dynamic> json) {
+    return ChatThread.fromMap(json, (json['id'] as String?) ?? '');
+  }
+
   Map<String, dynamic> toMap() {
     return {
+      'id': id,
       'participants': participants,
       'lastMessage': lastMessage,
       'lastMessageSenderId': lastMessageSenderId,
-      'lastMessageTime': lastMessageTime != null
-          ? Timestamp.fromDate(lastMessageTime!)
-          : FieldValue.serverTimestamp(),
+      'lastMessageTime': lastMessageTime?.toUtc().toIso8601String(),
       'unreadCounts': unreadCounts,
       'typing': typingUsers.map(
-        (key, value) => MapEntry(key, Timestamp.fromDate(value)),
+        (key, value) => MapEntry(key, value.toUtc().toIso8601String()),
       ),
     };
   }
+
+  Map<String, dynamic> toJson() => toMap();
 
   ChatThread copyWith({
     String? lastMessage,

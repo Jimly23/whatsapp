@@ -6,22 +6,56 @@ import '../../features/chat/domain/chat_message.dart';
 import '../../features/chat/domain/chat_thread.dart';
 import '../../features/status/data/status_repository.dart';
 import '../../features/status/domain/status_item.dart';
+import '../network/api_client.dart';
+import '../network/api_config.dart';
+import '../network/ws_service.dart';
 
-/// Overridden in main.dart based on whether Firebase.initializeApp succeeded.
-final isFirebaseConfiguredProvider = Provider<bool>((ref) => false);
+/// Base URL for the Rust backend API, supplied via `--dart-define=API_BASE_URL=...`.
+/// Overridden in tests when needed.
+final apiBaseUrlProvider = Provider<String>((ref) => ApiConfig.normalizedBaseUrl);
+
+/// True when `API_BASE_URL` is configured (Rust backend mode); false runs Demo Mode.
+final isBackendConfiguredProvider = Provider<bool>((ref) {
+  final url = ref.watch(apiBaseUrlProvider);
+  return url.trim().isNotEmpty;
+});
+
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final baseUrl = ref.watch(apiBaseUrlProvider);
+  final client = ApiClient(baseUrl: baseUrl);
+  ref.onDispose(client.dispose);
+  return client;
+});
+
+final wsServiceProvider = Provider<WebSocketService>((ref) {
+  final baseUrl = ref.watch(apiBaseUrlProvider);
+  final ws = WebSocketService(baseUrl: baseUrl);
+  ref.onDispose(ws.dispose);
+  return ws;
+});
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  final isFirebaseReady = ref.watch(isFirebaseConfiguredProvider);
-  if (isFirebaseReady) {
-    return FirebaseAuthRepository();
+  final useBackend = ref.watch(isBackendConfiguredProvider);
+  if (useBackend) {
+    final repo = ApiAuthRepository(
+      apiClient: ref.watch(apiClientProvider),
+      wsService: ref.watch(wsServiceProvider),
+    );
+    ref.onDispose(repo.dispose);
+    return repo;
   }
   return MockAuthRepository();
 });
 
 final chatRepositoryProvider = Provider<ChatRepository>((ref) {
-  final isFirebaseReady = ref.watch(isFirebaseConfiguredProvider);
-  if (isFirebaseReady) {
-    return FirestoreChatRepository();
+  final useBackend = ref.watch(isBackendConfiguredProvider);
+  if (useBackend) {
+    final repo = ApiChatRepository(
+      apiClient: ref.watch(apiClientProvider),
+      wsService: ref.watch(wsServiceProvider),
+    );
+    ref.onDispose(repo.dispose);
+    return repo;
   }
   final repo = MockChatRepository();
   ref.onDispose(repo.dispose);
@@ -29,9 +63,14 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
 });
 
 final statusRepositoryProvider = Provider<StatusRepository>((ref) {
-  final isFirebaseReady = ref.watch(isFirebaseConfiguredProvider);
-  if (isFirebaseReady) {
-    return FirestoreStatusRepository();
+  final useBackend = ref.watch(isBackendConfiguredProvider);
+  if (useBackend) {
+    final repo = ApiStatusRepository(
+      apiClient: ref.watch(apiClientProvider),
+      wsService: ref.watch(wsServiceProvider),
+    );
+    ref.onDispose(repo.dispose);
+    return repo;
   }
   return MockStatusRepository();
 });

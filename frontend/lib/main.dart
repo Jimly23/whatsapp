@@ -1,31 +1,16 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/auth_screen.dart';
 import 'features/chat/presentation/chat_list_screen.dart';
-import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  bool firebaseReady = false;
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    firebaseReady = true;
-  } catch (_) {
-    firebaseReady = false;
-  }
-
   runApp(
-    ProviderScope(
-      overrides: [
-        isFirebaseConfiguredProvider.overrideWithValue(firebaseReady),
-      ],
-      child: const WhatsAppCloneApp(),
+    const ProviderScope(
+      child: WhatsAppCloneApp(),
     ),
   );
 }
