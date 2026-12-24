@@ -446,6 +446,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       backgroundColor: isDark ? AppColors.darkChatBg : AppColors.lightChatBg,
       appBar: AppBar(
         titleSpacing: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: isDark ? Colors.white10 : const Color(0xFFECEEF0),
+          ),
+        ),
         title: Row(
           children: [
             UserAvatar(
@@ -462,9 +469,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : AppColors.textPrimaryLight,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -477,8 +485,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                             ? FontStyle.italic
                             : FontStyle.normal,
                         color: isOtherTyping
-                            ? const Color(0xFF80F8A7)
-                            : Colors.white70,
+                            ? AppColors.primaryGreen
+                            : (isDark
+                                ? Colors.white60
+                                : AppColors.textSecondaryLight),
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -487,196 +497,245 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
             ),
           ],
         ),
-      ),
-      body: Column(
-        children: [
-          if (_isSendingImage) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: messagesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(child: Text('Terjadi kesalahan: $err')),
-              data: (allMessages) {
-                final messages = allMessages
-                    .where((m) => !m.deletedFor.contains(currentUid))
-                    .toList();
-
-                if (messages.isEmpty && !isOtherTyping) {
-                  return Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF1F2C34)
-                            : Colors.amber.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text(
-                        'Belum ada pesan. Mulailah percakapan!',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  );
-                }
-
-                final extraItemCount = isOtherTyping ? 1 : 0;
-                return ListView.builder(
-                  controller: _scrollController,
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  itemCount: messages.length + extraItemCount,
-                  itemBuilder: (context, index) {
-                    if (isOtherTyping && index == 0) {
-                      return TypingIndicatorBubble(senderName: title);
-                    }
-                    final msg = messages[index - extraItemCount];
-                    final isMe = msg.senderId == currentUid;
-                    return MessageBubble(
-                      message: msg,
-                      isMe: isMe,
-                      currentUserId: currentUid,
-                      isHighlighted: _highlightedMessageId == msg.id,
-                      onReply: () => _startReply(msg, title, currentUid),
-                      onLongPress: () =>
-                          _showMessageActions(msg, title, currentUid),
-                      onTapImage: msg.hasImage
-                          ? () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => PhotoViewerScreen(
-                                    message: msg,
-                                    senderTitle: isMe ? 'Anda' : title,
-                                  ),
-                                ),
-                              );
-                            }
-                          : null,
-                      onTapReplyQuote: (targetId) =>
-                          _scrollToMessage(targetId, messages),
-                    );
-                  },
-                );
-              },
-            ),
+        actions: [
+          IconButton(
+            tooltip: 'Panggilan video',
+            icon: const Icon(Icons.videocam_outlined),
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Panggilan video akan segera hadir.')),
+              );
+            },
           ),
-          if (_replyingTo != null)
-            Container(
-              margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF202C33) : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: const Border(
-                  left: BorderSide(color: AppColors.accentGreen, width: 4),
+          IconButton(
+            tooltip: 'Panggilan suara',
+            icon: const Icon(Icons.call_outlined),
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Panggilan suara akan segera hadir.')),
+              );
+            },
+          ),
+        ],
+      ),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: isDark
+              ? null
+              : const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFE9F0F4),
+                    Color(0xFFEFEAE2),
+                  ],
                 ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _replyingTo!.senderName,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primaryTeal,
-                          ),
+        ),
+        child: Column(
+          children: [
+            if (_isSendingImage) const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: messagesAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, _) =>
+                    Center(child: Text('Terjadi kesalahan: $err')),
+                data: (allMessages) {
+                  final messages = allMessages
+                      .where((m) => !m.deletedFor.contains(currentUid))
+                      .toList();
+
+                  if (messages.isEmpty && !isOtherTyping) {
+                    return Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _replyingTo!.previewLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDark ? Colors.white70 : Colors.black54,
-                          ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF1F2C34)
+                              : Colors.white.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => setState(() => _replyingTo = null),
-                  ),
-                ],
+                        child: const Text(
+                          'Belum ada pesan. Mulailah percakapan!',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    );
+                  }
+
+                  final extraItemCount = isOtherTyping ? 1 : 0;
+                  return ListView.builder(
+                    controller: _scrollController,
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    itemCount: messages.length + extraItemCount,
+                    itemBuilder: (context, index) {
+                      if (isOtherTyping && index == 0) {
+                        return TypingIndicatorBubble(senderName: title);
+                      }
+                      final msg = messages[index - extraItemCount];
+                      final isMe = msg.senderId == currentUid;
+                      return MessageBubble(
+                        message: msg,
+                        isMe: isMe,
+                        currentUserId: currentUid,
+                        isHighlighted: _highlightedMessageId == msg.id,
+                        onReply: () => _startReply(msg, title, currentUid),
+                        onLongPress: () =>
+                            _showMessageActions(msg, title, currentUid),
+                        onTapImage: msg.hasImage
+                            ? () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => PhotoViewerScreen(
+                                      message: msg,
+                                      senderTitle: isMe ? 'Anda' : title,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                        onTapReplyQuote: (targetId) =>
+                            _scrollToMessage(targetId, messages),
+                      );
+                    },
+                  );
+                },
               ),
             ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF202C33) : Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Row(
+            if (_replyingTo != null)
+              Container(
+                margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF202C33) : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: const Border(
+                    left: BorderSide(color: AppColors.primaryGreen, width: 4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.emoji_emotions_outlined),
-                            color: Colors.grey,
-                            onPressed: () {},
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: _messageController,
-                              minLines: 1,
-                              maxLines: 5,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                hintText: 'Ketik pesan...',
-                                filled: false,
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(
-                                  vertical: 10,
-                                  horizontal: 4,
-                                ),
-                              ),
-                              onSubmitted: (_) => _sendMessage(),
+                          Text(
+                            _replyingTo!.senderName,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryGreen,
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Kirim gambar',
-                            icon: const Icon(Icons.attach_file),
-                            color: Colors.grey,
-                            onPressed: () => _showAttachmentPicker(title),
-                          ),
-                          IconButton(
-                            tooltip: 'Kamera',
-                            icon: const Icon(Icons.camera_alt_outlined),
-                            color: Colors.grey,
-                            onPressed: () =>
-                                _pickAndSendImage(ImageSource.camera, title),
+                          const SizedBox(height: 2),
+                          Text(
+                            _replyingTo!.previewLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? Colors.white70 : Colors.black54,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: AppColors.primaryTeal,
-                    child: IconButton(
-                      icon: Icon(
-                        _hasText ? Icons.send : Icons.mic,
-                        color: Colors.white,
-                      ),
-                      onPressed: _hasText ? _sendMessage : null,
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => setState(() => _replyingTo = null),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF202C33) : Colors.white,
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              color: isDark
+                                  ? Colors.white60
+                                  : AppColors.textSecondaryLight,
+                              onPressed: () {},
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: _messageController,
+                                minLines: 1,
+                                maxLines: 5,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: const InputDecoration(
+                                  hintText: 'Ketik pesan...',
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    vertical: 10,
+                                    horizontal: 4,
+                                  ),
+                                ),
+                                onSubmitted: (_) => _sendMessage(),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Kirim gambar',
+                              icon: const Icon(Icons.attach_file),
+                              color: isDark
+                                  ? Colors.white60
+                                  : AppColors.textSecondaryLight,
+                              onPressed: () => _showAttachmentPicker(title),
+                            ),
+                            IconButton(
+                              tooltip: 'Kamera',
+                              icon: const Icon(Icons.camera_alt_outlined),
+                              color: isDark
+                                  ? Colors.white60
+                                  : AppColors.textSecondaryLight,
+                              onPressed: () =>
+                                  _pickAndSendImage(ImageSource.camera, title),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: AppColors.primaryGreen,
+                      child: IconButton(
+                        icon: Icon(
+                          _hasText ? Icons.send : Icons.mic,
+                          color: Colors.white,
+                        ),
+                        onPressed: _hasText ? _sendMessage : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

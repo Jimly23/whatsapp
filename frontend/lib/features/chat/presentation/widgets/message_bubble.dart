@@ -259,19 +259,19 @@ class _MessageBubbleState extends State<MessageBubble> {
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               padding: msg.hasImage
                   ? const EdgeInsets.fromLTRB(6, 6, 6, 6)
-                  : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  : const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
               decoration: BoxDecoration(
                 color: bubbleColor,
                 borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(14),
-                  topRight: const Radius.circular(14),
-                  bottomLeft: Radius.circular(widget.isMe ? 14 : 2),
-                  bottomRight: Radius.circular(widget.isMe ? 2 : 14),
+                  topLeft: Radius.circular(widget.isMe ? 16 : 4),
+                  topRight: Radius.circular(widget.isMe ? 4 : 16),
+                  bottomLeft: const Radius.circular(16),
+                  bottomRight: const Radius.circular(16),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 2,
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 3,
                     offset: const Offset(0, 1),
                   ),
                 ],

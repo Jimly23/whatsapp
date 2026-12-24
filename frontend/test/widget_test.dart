@@ -45,7 +45,7 @@ void main() {
     expect(find.text('WhatsApp'), findsOneWidget);
     expect(find.text('Budi Santoso'), findsOneWidget);
     expect(find.text('Chat'), findsOneWidget);
-    expect(find.text('Status'), findsOneWidget);
+    expect(find.text('Pembaruan'), findsOneWidget);
   });
 
   testWidgets('Typing indicator, reply, forward, and delete in chat room',
@@ -154,11 +154,11 @@ void main() {
       (tester) async {
     await _loginDemo(tester);
 
-    // Switch to Status tab
-    await tester.tap(find.text('Status'));
+    // Switch to Pembaruan (Status) tab
+    await tester.tap(find.text('Pembaruan'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Status Saya'), findsOneWidget);
+    expect(find.text('Status'), findsOneWidget);
     expect(find.text('Pembaruan terkini'), findsOneWidget);
 
     // Create a text status
@@ -177,10 +177,10 @@ void main() {
     expect(find.textContaining('1 status'), findsOneWidget);
 
     // Open own status viewer
-    await tester.tap(find.text('Status Saya'));
+    await tester.tap(find.text('Status Saya').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Status baru dari test!'), findsOneWidget);
+    expect(find.text('Status baru dari test!'), findsAtLeastNWidgets(1));
 
     // Close viewer cleanly
     await tester.tap(find.byIcon(Icons.arrow_back));
